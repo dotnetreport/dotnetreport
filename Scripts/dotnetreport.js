@@ -2587,7 +2587,7 @@ var reportViewModel = function (options) {
 	self.PopulateReport = function (report, filterOnFly, reportSeries) {
 		self.ReportID(report.ReportID);
 		self.mapRegion('');
-		if (report.ReportType.indexOf('Map') >= 0) {
+		if (report.ReportType && report.ReportType.indexOf('Map') >= 0) {
 			self.ReportType('Map');
 			var reportTokens = report.ReportType.split('|');
 			if (reportTokens.length > 1) {
