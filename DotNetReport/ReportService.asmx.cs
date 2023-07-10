@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using ReportBuilder.Web.Controllers;
 using ReportBuilder.Web.Models;
 using System;
 using System.Collections.Generic;
@@ -9,10 +10,13 @@ using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using System.Web;
+using System.Web.Mvc;
 using System.Web.Script.Serialization;
 using System.Web.Script.Services;
 using System.Web.Services;
+using static ReportBuilder.Web.Controllers.DotNetReportApiController;
 
 namespace ReportBuilder.WebForms.DotNetReport
 {
@@ -294,7 +298,7 @@ namespace ReportBuilder.WebForms.DotNetReport
                 sql = DotNetReportHelper.Decrypt(HttpUtility.HtmlDecode(allSqls[0]));
                 var model = new DotNetReportResultModel
                 {
-                    ReportData = DataTableToDotNetReportDataModel(dtPaged, fields),
+                    ReportData = DotNetReportHelper.DataTableToDotNetReportDataModel(dtPaged, fields),
                     Warnings = GetWarnings(sql),
                     ReportSql = sql,
                     ReportDebug = Context.Request.Url.Host.Contains("localhost"),
@@ -429,7 +433,7 @@ namespace ReportBuilder.WebForms.DotNetReport
         {
             var columns = columnDetails == null ? new List<ReportHeaderColumn>() : JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(columnDetails));
 
-            var excel = DotNetReportHelper.GetExcelFile(reportSql, connectKey, HttpUtility.UrlDecode(reportName), allExpanded, expandSqls.Split(',').ToList(), columns, includeSubtotal);
+            var excel = DotNetReportHelper.GetExcelFile(reportSql, connectKey, HttpUtility.UrlDecode(reportName), allExpanded, HttpUtility.UrlDecode(expandSqls), columns, includeSubtotal);
             Context.Response.ClearContent();
 
             Context.Response.AddHeader("content-disposition", "attachment; filename=" + HttpUtility.UrlDecode(reportName) + ".xlsx");
@@ -514,55 +518,75 @@ namespace ReportBuilder.WebForms.DotNetReport
         }
 
 
-        private DotNetReportDataModel DataTableToDotNetReportDataModel(DataTable dt, List<string> sqlFields)
+        [WebMethod(EnableSession = true)]
+        [ScriptMethod(ResponseFormat = ResponseFormat.Json)]
+        public object GetSchemaFromSql(string value, string accountKey, string dataConnectKey)
         {
-            var model = new DotNetReportDataModel
+            try
             {
-                Columns = new List<DotNetReportDataColumnModel>(),
-                Rows = new List<DotNetReportDataRowModel>()
-            };
-
-            int i = 0;
-            foreach (DataColumn col in dt.Columns)
-            {
-                var sqlField = sqlFields[i++];
-                model.Columns.Add(new DotNetReportDataColumnModel
+                var table = new TableViewModel
                 {
-                    SqlField = sqlField.Substring(0, sqlField.IndexOf(" AS ")).Trim(),
-                    ColumnName = col.ColumnName,
-                    DataType = col.DataType.ToString(),
-                    IsNumeric = DotNetReportHelper.IsNumericType(col.DataType)
-                });
+                    AllowedRoles = new List<string>(),
+                    Columns = new List<ColumnViewModel>(),
+                    CustomTable = true,
+                    Selected = true
+                };
 
-            }
+                table.CustomTableSql = value;
 
-            foreach (DataRow row in dt.Rows)
-            {
-                i = 0;
-                var items = new List<DotNetReportDataRowItemModel>();
-
-                foreach (DataColumn col in dt.Columns)
+                var connect = Setup.GetConnection(dataConnectKey);
+                using (var client = new HttpClient())
                 {
+                    var response = client.GetAsync(String.Format("{0}/ReportApi/GetDataConnectKey?account={1}&dataConnect={2}", connect.ApiUrl, connect.AccountApiKey, connect.DatabaseApiKey)).Result;
 
-                    items.Add(new DotNetReportDataRowItemModel
-                    {
-                        Column = model.Columns[i],
-                        Value = row[col] != null ? row[col].ToString() : null,
-                        FormattedValue = DotNetReportHelper.GetFormattedValue(col, row),
-                        LabelValue = DotNetReportHelper.GetLabelValue(col, row)
-                    });
-                    i += 1;
+                    response.EnsureSuccessStatusCode();
+
+                    var content = response.Content.ReadAsStringAsync().Result;
+                    dataConnectKey = content.Replace("\"", "");
                 }
 
-                model.Rows.Add(new DotNetReportDataRowModel
+                var connString = DotNetReportHelper.GetConnectionString(dataConnectKey);
+                using (OleDbConnection conn = new OleDbConnection(connString))
                 {
-                    Items = items.ToArray()
-                });
+                    // open the connection to the database 
+                    conn.Open();
+                    OleDbCommand cmd = new OleDbCommand(value, conn);
+                    cmd.CommandType = CommandType.Text;
+                    using (OleDbDataReader reader = cmd.ExecuteReader())
+                    {
+                        // Get the column metadata using schema.ini file
+                        DataTable schemaTable = new DataTable();
+                        schemaTable = reader.GetSchemaTable();
+                        var idx = 0;
+
+                        foreach (DataRow dr in schemaTable.Rows)
+                        {
+                            var column = new ColumnViewModel
+                            {
+                                ColumnName = dr["ColumnName"].ToString(),
+                                DisplayName = dr["ColumnName"].ToString(),
+                                PrimaryKey = dr["ColumnName"].ToString().ToLower().EndsWith("id") && idx == 0,
+                                DisplayOrder = idx,
+                                FieldType = DotNetSetupController.ConvertToJetDataType((int)dr["ProviderType"]).ToString(),
+                                AllowedRoles = new List<string>(),
+                                Selected = true
+                            };
+
+                            idx++;
+                            table.Columns.Add(column);
+                        }
+                        table.Columns = table.Columns.OrderBy(x => x.DisplayOrder).ToList();
+                    }
+
+                    return table;
+                }
             }
+            catch (Exception ex)
+            {
 
-            return model;
+                return new { errorMessage = ex.Message };
+            }
         }
-
 
 
         [WebMethod(EnableSession = true)]
