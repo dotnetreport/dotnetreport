@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
     <metadata>
         <id>dotNetReport.aspx</id>
-        <version>5.3.1-beta</version>
+        <version>5.3.1</version>
         <authors>dotnetReport Builder</authors>
         <owners>dotnetReport Builder</owners>
         <projectUrl>https://dotnetreport.com/</projectUrl>
@@ -64,6 +64,7 @@
         <file src="..\Scripts\dotnetreport.js" target="Content\Scripts\dotnetreport.js" />
 		<file src="..\Scripts\fabric.min.js" target="Content\Scripts\fabric.min.js" />
         <file src="..\Scripts\bootstrap-editable.min.js" target="Content\Scripts\bootstrap-editable.min.js" />
+		<file src="..\Scripts\tribute.min.js" target="Content\Scripts\tribute.min.js" />
         <file src="..\Scripts\knockout.x-editable.min.js" target="Content\Scripts\knockout.x-editable.min.js" />
         <file src="..\web.config.install.xdt" target="Content\web.config.install.xdt" />
     </files>
