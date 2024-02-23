@@ -2,12 +2,12 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
     <metadata>
         <id>dotNetReport.aspx</id>
-        <version>5.3.1</version>
-        <authors>dotnetReport Builder</authors>
-        <owners>dotnetReport Builder</owners>
+        <version>5.3.2-beta</version>
+        <authors>Dotnet Report Builder</authors>
+        <owners>Dotnet Report Builder</owners>
         <projectUrl>https://dotnetreport.com/</projectUrl>
         <requireLicenseAcceptance>false</requireLicenseAcceptance>
-        <description>.Net Ad Hoc Report Builder and Embedded Analytics for MVC that allows programmers to easily add Report building functionality to their ASP .NET Web Application</description>
+        <description>Ad Hoc Report Builder and Embedded Analytics that allows programmers to easily add Report building functionality to their ASP .NET Web Application</description>
         <releaseNotes>Added new Features, fixed bugs</releaseNotes>
         <copyright>(c) dotnet Report Builder</copyright>
         <tags>embedded analytics, report generator, sql reporting tools, visual studio report designer, ad-hoc reporting, asp .net mvc report, report builder, ad hoc adhoc reports, viewer, reportviewer, sql builder mvc, web forms, query builder,mvc reporting,custom query,query maker, dotnetreport</tags>
