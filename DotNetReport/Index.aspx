@@ -34,11 +34,18 @@ Its Recommended you use it as is, and only change styling as needed to match you
                     reportId: queryParams.reportId || 0,
                     userSettings: data,
                     dataFilters: data.dataFilters,
+                    runLinkReportUrl: svc + "RunReportLink",
+                    runExportUrl: svc,
                     samePageOnRun: true
                 });
 
                 vm.init(queryParams.folderid || 0, data.noAccount);
                 ko.applyBindings(vm);
+
+                $(window).resize(function () {
+                    vm.DrawChart();
+                    vm.headerDesigner.resizeCanvas();
+                });
             });
         });
 
@@ -50,7 +57,6 @@ Its Recommended you use it as is, and only change styling as needed to match you
 
 <div class="container-fluid">
    
-
     <div data-bind="template: {name: 'admin-mode-template'}, visible: allowAdmin" style="display: none;"></div>
 
     <!--
@@ -391,7 +397,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                 </button>
                                 <ul class="dropdown-menu">
                                     <li class="dropdown-item">
-                                        <a href="#" data-bind="click: downloadPdfAlt">
+                                        <a href="#" data-bind="click: downloadPdf">
                                             <span class="fa fa-file-pdf-o"></span> Pdf
                                         </a>
                                     </li>
@@ -454,12 +460,6 @@ Its Recommended you use it as is, and only change styling as needed to match you
                             </div>
                             <div data-bind="ifnot: EditFiltersOnReport">
                                 <div data-bind="template: {name: 'fly-filter-template'}"></div>
-                                <br />
-                            </div>
-                            <div data-bind="if: canDrilldown">
-                                <button class="btn btn-secondary btn-xs" data-bind="click: ExpandAll">Expand All</button>
-                                <button class="btn btn-secondary btn-xs" data-bind="click: CollapseAll">Collapse All</button>
-                                <br />
                                 <br />
                             </div>
                             <div class="report-render" data-bind="css: { 'report-expanded': isExpanded }">
@@ -545,7 +545,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                         <b>Error Details</b>
                         <div data-bind="text: Exception"></div>
                     </div>
-                    <div data-bind="if: ReportDebug() || HasError()">
+                    <div data-bind="if: $root.adminMode()">
                         <br />
                         <br />
                         <hr />
@@ -557,5 +557,5 @@ Its Recommended you use it as is, and only change styling as needed to match you
         </div>
     </div>
 </div>
-
+    
 </asp:Content>
