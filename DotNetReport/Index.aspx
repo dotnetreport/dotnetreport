@@ -36,7 +36,8 @@ Its Recommended you use it as is, and only change styling as needed to match you
                     dataFilters: data.dataFilters,
                     runLinkReportUrl: svc + "RunReportLink",
                     runExportUrl: svc,
-                    samePageOnRun: true
+                    samePageOnRun: true,
+                    printReportUrl: window.location.protocol + "//" + window.location.host + "/DotnetReport/ReportPrint.aspx"
                 });
 
                 vm.init(queryParams.folderid || 0, data.noAccount);
@@ -397,7 +398,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                 </button>
                                 <ul class="dropdown-menu">
                                     <li class="dropdown-item">
-                                        <a href="#" data-bind="click: downloadPdf">
+                                        <a href="#" data-bind="click: downloadPdfAlt">
                                             <span class="fa fa-file-pdf-o"></span> Pdf
                                         </a>
                                     </li>
