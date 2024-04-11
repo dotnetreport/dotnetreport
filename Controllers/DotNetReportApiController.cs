@@ -144,12 +144,12 @@ namespace ReportBuilder.Web.Controllers
         [AllowAnonymous]
         [HttpPost]
         public async Task<JsonResult> RunReportUnAuth(string reportSql, string connectKey, string reportType, int pageNumber = 1, int pageSize = 50, string sortBy = null, 
-            bool desc = false, string reportSeries = null, string pivotColumn = null, string reportData = null)
+            bool desc = false, string reportSeries = null, string pivotColumn = null, string pivotFunction = null, string reportData = null)
         {
-            return await RunReport(reportSql, connectKey, reportType, pageNumber, pageSize, sortBy, desc, reportSeries, pivotColumn, reportData);
+            return await RunReport(reportSql, connectKey, reportType, pageNumber, pageSize, sortBy, desc, reportSeries, pivotColumn, pivotFunction, reportData);
         }
         public async Task<JsonResult> RunReport(string reportSql, string connectKey, string reportType, int pageNumber = 1, int pageSize = 50, string sortBy = null, 
-            bool desc = false, string reportSeries = null, string pivotColumn = null, string reportData = null)
+            bool desc = false, string reportSeries = null, string pivotColumn = null, string pivotFunction = null, string reportData = null)
         {
             var sql = "";
             var sqlCount = "";
@@ -210,7 +210,7 @@ namespace ReportBuilder.Web.Controllers
                     {
                         conn.Open();
                         var command = new OleDbCommand(sqlCount, conn);
-                        if (!sql.StartsWith("EXEC")) totalRecords = (int)command.ExecuteScalar();
+                        if (!sql.StartsWith("EXEC")) totalRecords = Math.Max(totalRecords, (int)command.ExecuteScalar());
 
                         command = new OleDbCommand(sql, conn);
                         var adapter = new OleDbDataAdapter(command);
@@ -234,7 +234,7 @@ namespace ReportBuilder.Web.Controllers
                             if (!string.IsNullOrEmpty(pivotColumn))
                             {
                                 var ds = DotNetReportHelper.GetDrillDownData(conn, dtPagedRun, sqlFields, reportData);
-                                dtPagedRun = DotNetReportHelper.PushDatasetIntoDataTable(dtPagedRun, ds, pivotColumn);
+                                dtPagedRun = DotNetReportHelper.PushDatasetIntoDataTable(dtPagedRun, ds, pivotColumn, pivotFunction);
                                 fields.AddRange(dtPagedRun.Columns.Cast<DataColumn>().Skip(fields.Count).Select(x => $"__ AS {x.ColumnName}").ToList());
                             }
 
@@ -255,29 +255,44 @@ namespace ReportBuilder.Web.Controllers
                                 fields.Add(sqlFields[j - 1]);
                             }
 
-                            foreach (DataRow dr in dtPaged.Rows)
+                            foreach (DataRow dr in dtPagedRun.Rows)
                             {
-                                DataRow match = null;
+                                DataRow match = dtPaged.AsEnumerable().FirstOrDefault(drun => Convert.ToString(drun[0]) == Convert.ToString(dr[0]));
                                 if (fields[0].ToUpper().StartsWith("CONVERT(VARCHAR(10)")) // group by day
                                 {
-                                    match = dtPagedRun.AsEnumerable().Where(r => !string.IsNullOrEmpty(r.Field<string>(0)) && !string.IsNullOrEmpty((string)dr[0]) && Convert.ToDateTime(r.Field<string>(0)).Day == Convert.ToDateTime((string)dr[0]).Day).FirstOrDefault();
-                                }
-                                else if (fields[0].ToUpper().StartsWith("CONVERT(VARCHAR(3)")) // group by month/year
-                                {
-
-                                }
-                                else
-                                {
-                                    match = dtPagedRun.AsEnumerable().Where(r => r.Field<string>(0) == (string)dr[0]).FirstOrDefault();
+                                    match = dtPaged.AsEnumerable().Where(r => !string.IsNullOrEmpty(r.Field<string>(0)) && !string.IsNullOrEmpty((string)dr[0]) && Convert.ToDateTime(r.Field<string>(0)).Day == Convert.ToDateTime((string)dr[0]).Day).FirstOrDefault();
                                 }
                                 if (match != null)
                                 {
+                                    // If a matching row is found, merge the data
                                     j = 1;
-                                    while (j < dtCols)
+                                    while (j < dtPagedRun.Columns.Count)
                                     {
-                                        dr[j + i + dtCols - 2] = match[j];
+                                        match[j + i + dtCols - 2] = dr[j];
                                         j++;
                                     }
+                                }
+                                else
+                                {
+                                    // If no matching row is found, add the entire row from dtPagedRun
+                                    DataRow newRow = dtPaged.NewRow();
+                                    newRow[0] = dr[0]; // Set the first column with the non-matching value
+
+                                    // Set the values from dtPagedRun into the new row, offset by the correct index
+                                    j = 1;
+                                    while (j < dtPagedRun.Columns.Count)
+                                    {
+                                        newRow[j + i + dtCols - 2] = dr[j];
+                                        j++;
+                                    }
+
+                                    // Set the rest of the values in newRow to DBNull.Value or some default value
+                                    for (int k = 1; k < i + dtCols - 2; k++)
+                                    {
+                                        newRow[k] = DBNull.Value; 
+                                    }
+
+                                    dtPaged.Rows.Add(newRow);
                                 }
                             }
                         }
@@ -435,10 +450,10 @@ namespace ReportBuilder.Web.Controllers
             return Json(new
             {
                 noAccount = string.IsNullOrEmpty(settings.AccountApiToken) || settings.AccountApiToken == "Your Public Account Api Token",
-                users = settings.CanUseAdminMode ? settings.Users : new List<dynamic>(),
-                userRoles = settings.CanUseAdminMode ? settings.UserRoles : new List<string>(),
+                users = settings.Users,
+                userRoles = settings.UserRoles,
                 currentUserId = settings.UserId,
-                currentUserRoles = settings.UserRoles,
+                currentUserRoles = settings.CurrentUserRole,
                 currentUserName = settings.UserName,
                 allowAdminMode = settings.CanUseAdminMode,
                 userIdForSchedule = settings.UserIdForSchedule,
@@ -506,8 +521,8 @@ namespace ReportBuilder.Web.Controllers
             }
             catch (Exception ex)
             {
-
-                return Json(new { errorMessage = ex.Message}, JsonRequestBehavior.AllowGet);
+                Response.StatusCode = 500;
+                return Json(new { ex.Message }, JsonRequestBehavior.AllowGet);
             }
         }
 
@@ -526,36 +541,44 @@ namespace ReportBuilder.Web.Controllers
         [HttpPost]
         public async Task<JsonResult> LoadSetupSchema(string databaseApiKey = "", bool onlyApi = false)
         {
-            var settings = GetSettings();
-            if (!settings.CanUseAdminMode)
+            try
             {
-                throw new Exception("Not Authorized to access this Resource");
-            }
+                var settings = GetSettings();
+                if (!settings.CanUseAdminMode)
+                {
+                    throw new Exception("Not Authorized to access this Resource");
+                }
 
-            var connect = DotNetSetupController.GetConnection(databaseApiKey);
-            var tables = new List<TableViewModel>();
-            var procedures = new List<TableViewModel>();
-            if (onlyApi)
-            {
-                tables.AddRange(await DotNetSetupController.GetApiTables(connect.AccountApiKey, connect.DatabaseApiKey, true));
-            }
-            else
-            {
-                tables.AddRange(await DotNetSetupController.GetTables("TABLE", connect.AccountApiKey, connect.DatabaseApiKey));
-                tables.AddRange(await DotNetSetupController.GetTables("VIEW", connect.AccountApiKey, connect.DatabaseApiKey));
-            }
-            procedures.AddRange(await DotNetSetupController.GetApiProcs(connect.AccountApiKey, connect.DatabaseApiKey));
+                var connect = DotNetSetupController.GetConnection(databaseApiKey);
+                var tables = new List<TableViewModel>();
+                var procedures = new List<TableViewModel>();
+                if (onlyApi)
+                {
+                    tables.AddRange(await DotNetSetupController.GetApiTables(connect.AccountApiKey, connect.DatabaseApiKey, true));
+                }
+                else
+                {
+                    tables.AddRange(await DotNetSetupController.GetTables("TABLE", connect.AccountApiKey, connect.DatabaseApiKey));
+                    tables.AddRange(await DotNetSetupController.GetTables("VIEW", connect.AccountApiKey, connect.DatabaseApiKey));
+                }
+                procedures.AddRange(await DotNetSetupController.GetApiProcs(connect.AccountApiKey, connect.DatabaseApiKey));
 
-            var model = new ManageViewModel
-            {
-                ApiUrl = connect.ApiUrl,
-                AccountApiKey = connect.AccountApiKey,
-                DatabaseApiKey = connect.DatabaseApiKey,
-                Tables = tables,
-                Procedures = procedures
-            };
+                var model = new ManageViewModel
+                {
+                    ApiUrl = connect.ApiUrl,
+                    AccountApiKey = connect.AccountApiKey,
+                    DatabaseApiKey = connect.DatabaseApiKey,
+                    Tables = tables,
+                    Procedures = procedures
+                };
 
-            return new JsonResult { Data = model, MaxJsonLength = int.MaxValue };
+                return new JsonResult { Data = model, MaxJsonLength = int.MaxValue };
+            }
+            catch (Exception ex)
+            {
+                Response.StatusCode = 500; 
+                return Json(new { ex.Message }, JsonRequestBehavior.AllowGet);
+            }
         }
 
         public class SearchProcCall { 
