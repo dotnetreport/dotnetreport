@@ -38,6 +38,7 @@
                     userSettings: data,
                     dataFilters: data.dataFilters,
                     runExportUrl: svc,
+                    getTimeZonesUrl: svc + "GetAllTimezones",
                     printReportUrl: window.location.protocol + "//" + window.location.host + "/DotnetReport/ReportPrint.aspx"
                 });
 
@@ -102,6 +103,11 @@
             <li class="dropdown-item" data-bind="visible: canDrilldown">
                 <a href="#" data-bind="click: downloadExcelWithDrilldown">
                     <span class="fa fa-file-excel-o"></span> Excel (Expanded)
+                </a>
+            </li>
+             <li class="dropdown-item">
+                <a href="#" data-bind="click: downloadWord">
+                    <span class="fa fa-file-word-o"></span> Word
                 </a>
             </li>
             <li class="dropdown-item">

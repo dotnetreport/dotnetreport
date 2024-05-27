@@ -37,6 +37,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                     runLinkReportUrl: svc + "RunReportLink",
                     runExportUrl: svc,
                     samePageOnRun: true,
+                    getTimeZonesUrl: svc + "GetAllTimezones",
                     printReportUrl: window.location.protocol + "//" + window.location.host + "/DotnetReport/ReportPrint.aspx"
                 });
 
@@ -410,6 +411,11 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                     <li class="dropdown-item" data-bind="visible: canDrilldown">
                                         <a href="#" data-bind="click: downloadExcelWithDrilldown">
                                             <span class="fa fa-file-excel-o"></span> Excel (Expanded)
+                                        </a>
+                                    </li>
+                                     <li class="dropdown-item">
+                                        <a href="#" data-bind="click: downloadWord">
+                                            <span class="fa fa-file-word-o"></span> Word
                                         </a>
                                     </li>
                                     <li class="dropdown-item">
