@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
   <metadata>
     <id>dotNetReport.aspx</id>
-    <version>5.4.1</version>
+    <version>5.4.2-beta.1</version>
     <authors>Dotnet Report Builder</authors>
     <owners>Dotnet Report Builder</owners>
     <projectUrl>https://dotnetreport.com/</projectUrl>
@@ -14,6 +14,7 @@
     <dependencies>
       <dependency id="Bootbox.JS" version="5.5.2" />
       <dependency id="bootstrap" version="4.6.0" />
+      <dependency id="DocumentFormat.OpenXml" version="3.0.2" />
       <dependency id="EPPlus" version="4.5.1" />
       <dependency id="FontAwesome" version="4.7.0" />
       <dependency id="PDFsharp" version="1.50.5147" />
