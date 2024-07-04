@@ -398,7 +398,7 @@ namespace ReportBuilder.WebForms.DotNetReport
             var dashboards = (GetDashboardsData(adminMode));
             if (!id.HasValue && dashboards.Count > 0)
             {
-                id = dashboards.First().Id;
+                id = 0; // dashboards.First().Id;
             }
 
             using (var client = new HttpClient())
