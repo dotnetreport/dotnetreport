@@ -4395,7 +4395,7 @@ var dashboardViewModel = function (options) {
 	self.searchReports = ko.observable('');
 	var currentDash = options.dashboardId > 0
 		? (_.find(self.dashboards(), { id: options.dashboardId }) || { name: '', description: '' })
-		: (self.dashboards().length > 0 ? self.dashboards()[0] : { name: '', description: '' });
+		: { name: '', description: '' }; //: (self.dashboards().length > 0 ? self.dashboards()[0] : { name: '', description: '' });
 
 	self.dashboard = {
 		Id: ko.observable(currentDash.id),

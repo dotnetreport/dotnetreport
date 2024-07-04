@@ -35,7 +35,7 @@
                 });
 
                 var dashboardId = parseInt(queryParams.id || 0);
-                if (!dashboardId && dashboards.length > 0) { dashboardId = dashboards[0].id; }
+                //if (!dashboardId && dashboards.length > 0) { dashboardId = dashboards[0].id; }
 
                 ajaxcall({ url: svc + 'LoadSavedDashboard', data: { id: dashboardId || null, adminMode: adminMode } }).done(function (reportsData) {
                     if (reportsData.d) { reportsData = reportsData.d; }
@@ -124,7 +124,7 @@
 <div class="row" style="display: none" data-bind="visible: currentDashboard">
     <div class="col-4" data-bind="with: currentDashboard">
         <h2 title="Switch Dashboard">
-            <select class="form-control select-as-text" title="Switch Dashboard" data-bind="select2: {minimumResultsForSearch: Infinity}, options: $parent.dashboards, optionsText: 'name', optionsValue: 'id', value: $parent.selectDashboard"></select>
+            <select class="form-control" title="Switch Dashboard" data-bind="select2: { placeholder: 'Please Choose', minimumResultsForSearch: Infinity}, options: $parent.dashboards, optionsText: 'name', optionsValue: 'id', value: $parent.selectDashboard, optionsCaption: 'Please choose'"></select>
         </h2>
         <p data-bind="text: description"></p>
     </div>
