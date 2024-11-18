@@ -6,12 +6,12 @@ namespace ReportBuilder.WebForms.DotNetReport
 {
     public partial class ReportPrint : System.Web.UI.Page
     {
-        private DotNetReportModel _model;
-        public DotNetReportModel Model
+        private DotNetReportPrintModel _model;
+        public DotNetReportPrintModel Model
         {
             get
             {
-                return _model ?? new DotNetReportModel();
+                return _model ?? new DotNetReportPrintModel();
             }
             set
             {
@@ -37,26 +37,33 @@ namespace ReportBuilder.WebForms.DotNetReport
             string userId = Request.Form["userId"];
             string clientId = Request.Form["clientId"];
             string currentUserRole = Request.Form["currentUserRole"];
-
+            string dataFilters = HttpUtility.HtmlDecode(Request.Form["dataFilters"]) ?? "";
+            string reportData = HttpUtility.HtmlDecode(Request.Unvalidated["reportData"]) ?? "";
 
             Session["reportPrint"] = "true";
             Session["userId"] = userId;
             Session["clientId"] = clientId;
             Session["currentUserRole"] = currentUserRole;
 
-            Model = new DotNetReportModel
+            Model = new DotNetReportPrintModel
             {
                 ReportId = reportId,
                 ReportType = reportType,
-                ReportName = HttpUtility.UrlDecode(reportName),
-                ReportDescription = HttpUtility.UrlDecode(reportDescription),
+                ReportName = HttpUtility.HtmlDecode(reportName),
+                ReportDescription = HttpUtility.HtmlDecode(reportDescription),
                 ReportSql = reportSql,
                 ConnectKey = connectKey,
                 IncludeSubTotals = includeSubTotal,
                 ShowUniqueRecords = showUniqueRecords,
                 ShowDataWithGraph = showDataWithGraph,
                 SelectedFolder = selectedFolder,
-                ReportFilter = reportFilter // json data to setup filter correctly again
+                ReportFilter = reportFilter, // json data to setup filter correctly again
+
+                UserId = userId,
+                ClientId = clientId,
+                CurrentUserRoles = currentUserRole,
+                DataFilters = dataFilters,
+                ReportData = reportData
             };
 
         }
