@@ -3393,7 +3393,7 @@ var reportViewModel = function (options) {
 						desc: false,
 						reportSeries: '',
 						reportData: pivotData.pivotColumn ? JSON.stringify(reportData) : '',
-						SubTotalMode: pivotData.pivotColumn ? true : false,
+						subtotalMode: pivotData.pivotColumn ? true : false,
 						pivotColumn: pivotData.pivotColumn,
 						pivotFunction: pivotData.pivotFunction,
 					}),
