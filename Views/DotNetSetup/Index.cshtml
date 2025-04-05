@@ -24,6 +24,19 @@
             -webkit-font-smoothing: antialiased;
             -moz-osx-font-smoothing: grayscale;
         }
+
+        .table-selected rect.main-rect {
+            filter: drop-shadow(3px 3px 5px #999);
+        }
+
+        .column-selected {
+            font-weight: bold;
+        }
+
+        .line-highlight {
+            stroke: #33f !important;
+            stroke-width: 2 !important;
+        }
     </style>
 }
 @section scripts{
@@ -66,6 +79,8 @@
                     deleteScheduleUrl: '/ReportApi/DeleteSchedule',
                     saveCategoriesUrl: '/ReportApi/SaveCategories',
                     getCategoriesUrl: '/ReportApi/GetCategories',
+                    getAppSettingUrl: '/ReportApi/GetAccountSettings',
+                    saveAppSettingUrl: '/ReportApi/ChangeAccountSettings',
                     reportsApiUrl: '@Url.Action("CallReportApi", "DotNetReportApi")',
                     getUsersAndRoles: '@Url.Action("GetUsersAndRoles", "DotNetReportApi")',
                     searchProcUrl: '@Url.Action("SearchProcedure", "DotNetReportApi")',
@@ -88,6 +103,7 @@
 
     </script>
 }
+
 
 <div>
     <h2>Manage Database</h2>
@@ -216,10 +232,10 @@
             </div>
             <div class="clearfix"></div>
             <hr />
-           
+
             <div class="row">
                 <div class="col-3 border-end" style="height: 100vh; overflow-y: auto;">
-                    <div class="row">                        
+                    <div class="row">
                         <div data-bind="ifnot: $root.customTableMode">
                             <div class="alert alert-info">
                                 <span data-bind="text: Tables.model().length"></span> Tables/Views
@@ -306,7 +322,8 @@
                                     <label class="label-sm">Schema Name</label><br />
                                     <span data-bind="editable: SchemaName"></span>
                                 </p>
-                                <p style="display: none;"><!-- deprecated -->
+                                <p style="display: none;">
+                                    <!-- deprecated -->
                                     <label class="label-sm">Account Id Field</label><br />
                                     <span data-bind="editable: AccountIdField"></span>
                                 </p>
@@ -447,11 +464,11 @@
                         </tr>
                     </tbody>
                 </table>
-                 <div class="row mt-3">
-                     <div class="d-flex flex-row align-items-center col-md-12" data-bind="with: joinsPager">
-                         <div data-bind="template: 'pager-template', data: $data"></div>
-                     </div>
-                 </div>
+                <div class="row mt-3">
+                    <div class="d-flex flex-row align-items-center col-md-12" data-bind="with: joinsPager">
+                        <div data-bind="template: 'pager-template', data: $data"></div>
+                    </div>
+                </div>
             </form>
             <br />
             <br />
@@ -723,7 +740,7 @@
 
             <div class="row">
                 <div class="col-md-12">
-                    <div data-bind="visible: schedules().length === 0">                            
+                    <div data-bind="visible: schedules().length === 0">
                         <i class="fa fa-exclamation-circle"></i> No scheduled Reports or Dashboards available.
                     </div>
                     <div class="table-responsive" data-bind="if: schedules().length > 0">
@@ -739,9 +756,9 @@
                                     <th style="border-top: none;"><i class="fa fa-cogs"></i> Actions</th>
                                 </tr>
                             </thead>
-                            <tbody data-bind="foreach: schedules">                                    
-                                <tr >
-                                    <td colspan="7">                                        
+                            <tbody data-bind="foreach: schedules">
+                                <tr>
+                                    <td colspan="7">
                                         For <span class="text-muted" data-bind="text: DashboardId === 0 ? 'Report' : 'Dashboard'"></span> <b><span data-bind="text: Name"></span></b>
                                     </td>
                                 </tr>
@@ -1095,19 +1112,19 @@
     </div>
 </div>
 
-    
+
 <div class="modal" id="joinModal" tabindex="-1" role="dialog">
-  <div class="modal-dialog modal-lg" role="document">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">Joins Diagram</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-      <div class="modal-body" style="max-height:800px;overflow:auto;">
-        <div id="joinDiagram" style="width:2000px;height:1200px;position:relative;border:1px solid #ccc;"></div>
-      </div>
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Joins Diagram</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" style="max-height:800px;overflow:auto;">
+                <div id="joinDiagram" style="width:2000px;height:1200px;position:relative;border:1px solid #ccc;"></div>
+            </div>
+        </div>
     </div>
-  </div>
 </div>
 
 
