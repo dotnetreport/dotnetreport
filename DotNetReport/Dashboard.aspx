@@ -35,7 +35,7 @@
                 });
 
                 var dashboardId = parseInt(queryParams.id || 0);
-                //if (!dashboardId && dashboards.length > 0) { dashboardId = dashboards[0].id; }
+                if (!dashboardId && dashboards.length > 0) { dashboardId = dashboards[0].id; }
 
                 ajaxcall({ url: svc + 'LoadSavedDashboard', data: { id: dashboardId || null, adminMode: adminMode } }).done(function (reportsData) {
                     if (reportsData.d) { reportsData = reportsData.d; }
