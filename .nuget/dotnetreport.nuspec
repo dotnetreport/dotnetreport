@@ -32,7 +32,6 @@
       <dependency id="Quartz" version="3.13.0" />
       <dependency id="Select2.js" version="4.0.13" />
       <dependency id="System.Net.Http" version="4.3.4" />
-      <dependency id="toastr" version="2.1.1"/>
     </dependencies>
   </metadata>
   <files>
@@ -49,7 +48,7 @@
     <file src="..\DotNetReport\Report.aspx.designer.cs" target="Content\DotNetReport\Report.aspx.designer.cs" />
     <file src="..\DotNetReport\ReportPrint.aspx" target="Content\DotNetReport\ReportPrint.aspx" />
     <file src="..\DotNetReport\ReportPrint.aspx.cs" target="Content\DotNetReport\ReportPrint.aspx.cs" />
-    <file src="..\DotNetReport\ReportPrint.aspx.designer.cs" target="Content\DotNetReport\ReportPrint.aspx.designer.cs" />    
+    <file src="..\DotNetReport\ReportPrint.aspx.designer.cs" target="Content\DotNetReport\ReportPrint.aspx.designer.cs" />
     <file src="..\DotNetReport\ReportLayout.Master" target="Content\DotNetReport\ReportLayout.Master" />
     <file src="..\DotNetReport\ReportLayout.Master.cs" target="Content\DotNetReport\ReportLayout.Master.cs" />
     <file src="..\DotNetReport\ReportLayout.Master.designer.cs" target="Content\DotNetReport\ReportLayout.Master.designer.cs" />
