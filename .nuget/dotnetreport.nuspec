@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
   <metadata>
     <id>dotnetreport.aspx</id>
-    <version>6.2.0</version>
+    <version>6.2.2</version>
     <authors>Dotnet Report Builder</authors>
     <owners>Dotnet Report Builder</owners>
     <projectUrl>https://dotnetreport.com/</projectUrl>
@@ -42,21 +42,24 @@
     <file src="..\Content\bootstrap-mvc-validation.css" target="Content\Content\bootstrap-mvc-validation.css" />
     <file src="..\Content\dotnetreport.css" target="Content\Content\dotnetreport.css" />
     <file src="..\Content\tribute.css" target="Content\Content\tribute.css" />
-    <file src="..\Content\gridstack\gridstack.min.css" target="Content\Content\gridstack\gridstack.min.css" />
-    <file src="..\Content\gridstack\gridstack-all.js" target="Content\Content\gridstack\gridstack-all.js" />
-    <file src="..\Content\summernote\summernote-bs5.min.css" target="Content\Content\summernote\summernote-bs5.min.css" />
-    <file src="..\Content\summernote\summernote-bs5.min.js" target="Content\Content\summernote\summernote-bs5.min.js" />
-    <file src="..\Content\summernote\font\summernote.eot" target="Content\Content\summernote\font\summernote.eot" />
-    <file src="..\Content\summernote\font\summernote.hash" target="Content\Content\summernote\font\summernote.hash" />
-    <file src="..\Content\summernote\font\summernote.ttf" target="Content\Content\summernote\font\summernote.ttf" />
-    <file src="..\Content\summernote\font\summernote.woff" target="Content\Content\summernote\font\summernote.woff" />
-    <file src="..\Content\summernote\font\summernote.woff2" target="Content\Content\summernote\font\summernote.woff2" />
+    <file src="..\Content\gridstack\gridstack.min.css" target="Content\Scripts\gridstack\gridstack.min.css" />
+    <file src="..\Content\gridstack\gridstack-all.js" target="Content\Scripts\gridstack\gridstack-all.js" />
+    <file src="..\Content\summernote\summernote-bs5.min.css" target="Content\Scripts\summernote\summernote-bs5.min.css" />
+    <file src="..\Content\summernote\summernote-bs5.min.js" target="Content\Scripts\summernote\summernote-bs5.min.js" />
+    <file src="..\Content\summernote\font\summernote.eot" target="Content\Scripts\summernote\font\summernote.eot" />
+    <file src="..\Content\summernote\font\summernote.hash" target="Content\Scripts\summernote\font\summernote.hash" />
+    <file src="..\Content\summernote\font\summernote.ttf" target="Content\Scripts\summernote\font\summernote.ttf" />
+    <file src="..\Content\summernote\font\summernote.woff" target="Content\Scripts\summernote\font\summernote.woff" />
+    <file src="..\Content\summernote\font\summernote.woff2" target="Content\Scripts\summernote\font\summernote.woff2" />
+    <file src="..\Scripts\leaflet\leaflet.css" target="Content\Scripts\leaflet\leaflet.css" />
+    <file src="..\Scripts\leaflet\leaflet.js" target="Content\Scripts\leaflet\leaflet.js" />
+    <file src="..\Scripts\leaflet\images\layers.png" target="Content\Scripts\leaflet\images\layers.png" />
+    <file src="..\Scripts\leaflet\images\marker-icon.png" target="Content\Scripts\leaflet\images\marker-icon.png" />
+    <file src="..\Scripts\leaflet\images\marker-shadow.png" target="Content\Scripts\leaflet\images\marker-shadow.png" />
+    <file src="..\Scripts\leaflet.heat\leaflet-heat.js" target="Content\Scripts\leaflet.heat\leaflet-heat.js" />
     <file src="..\DotNetReport\Index.aspx" target="Content\DotNetReport\Index.aspx" />
     <file src="..\DotNetReport\Index.aspx.cs" target="Content\DotNetReport\Index.aspx.cs" />
     <file src="..\DotNetReport\Index.aspx.designer.cs" target="Content\DotNetReport\Index.aspx.designer.cs" />
-    <file src="..\DotNetReport\Report.aspx" target="Content\DotNetReport\Report.aspx" />
-    <file src="..\DotNetReport\Report.aspx.cs" target="Content\DotNetReport\Report.aspx.cs" />
-    <file src="..\DotNetReport\Report.aspx.designer.cs" target="Content\DotNetReport\Report.aspx.designer.cs" />
     <file src="..\DotNetReport\ReportPrint.aspx" target="Content\DotNetReport\ReportPrint.aspx" />
     <file src="..\DotNetReport\ReportPrint.aspx.cs" target="Content\DotNetReport\ReportPrint.aspx.cs" />
     <file src="..\DotNetReport\ReportPrint.aspx.designer.cs" target="Content\DotNetReport\ReportPrint.aspx.designer.cs" />
@@ -71,9 +74,6 @@
     <file src="..\DotNetReport\Dashboard.aspx" target="Content\DotNetReport\Dashboard.aspx" />
     <file src="..\DotNetReport\Dashboard.aspx.cs" target="Content\DotNetReport\Dashboard.aspx.cs" />
     <file src="..\DotNetReport\Dashboard.aspx.designer.cs" target="Content\DotNetReport\Dashboard.aspx.designer.cs" />
-    <file src="..\DotNetReport\Query.aspx" target="Content\DotNetReport\Query.aspx" />
-    <file src="..\DotNetReport\Query.aspx.cs" target="Content\DotNetReport\Query.aspx.cs" />
-    <file src="..\DotNetReport\Query.aspx.designer.cs" target="Content\DotNetReport\Query.aspx.designer.cs" />
     <file src="..\Jobs\DotNetReportJob.cs" target="Content\Jobs\DotNetReportJob.cs" />
     <file src="..\Models\DotNetReportModel.cs" target="Content\Models\DotNetReportModel.cs" />
     <file src="..\Scripts\dotnetreport-helper.js" target="Content\Scripts\dotnetreport-helper.js" />
