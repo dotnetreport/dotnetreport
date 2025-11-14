@@ -1102,7 +1102,7 @@ namespace ReportBuilder.WebForms.DotNetReport
                         new KeyValuePair<string, string>("folderId", folderId.ToString()),
                     });
 
-                    var response = await client.PostAsync(new Uri(settings.ApiUrl + $"/ReportApi/CheckReportAccess"), content);
+                    var response = client.PostAsync(new Uri(settings.ApiUrl + $"/ReportApi/CheckReportAccess"), content).Result;
                     var stringContent = await response.Content.ReadAsStringAsync();
 
                     var model = JsonConvert.DeserializeObject<checkAccessModel>(stringContent);

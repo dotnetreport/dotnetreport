@@ -29,7 +29,7 @@
             var dashboards = [];
             var queryParams = Object.fromEntries((new URLSearchParams(window.location.search)).entries());
             var adminMode = false;
-            if (localStorage) adminMode = localStorage.getItem('reportAdminMode');
+            if (localStorage) adminMode = localStorage.getItem('reportAdminMode') || false;
 
             var svc = "/DotNetReport/ReportService.asmx/";
 

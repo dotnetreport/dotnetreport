@@ -21,7 +21,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                 if (data.d) data = data.d;
                 var svc = "/DotNetReport/ReportService.asmx/";
                 var vm = new reportViewModel({
-                    runReportUrl: "/DotNetReport/Report.aspx",
+                    runReportUrl: "/DotNetReport/Index.aspx",
                     reportWizard: $("#modal-reportbuilder"),
                     execReportUrl: svc + "RunReport",
                     runLinkReportUrl: svc + "RunReportLink",
