@@ -3690,9 +3690,10 @@ var reportViewModel = function (options) {
 				self.activeDesignRunning = false;
 				return;
 			}
-
-			if (_.filter(self.SelectedFields(), function (x) { return x.selectedAggregate() == 'Pivot' }).length > 1) {
-				toastr.error("Select only one data field for Pivot.");
+			var s = self.SelectedFields();
+			var idx = _.map(_.filter(s, f => f.selectedAggregate() == 'Pivot'), f => _.indexOf(s, f));
+			if (idx.length > 1 && _.max(idx) - _.min(idx) + 1 != idx.length) {
+				toastr.error("All Pivot fields must be next to each other.");
 				return;
 			}
 			if (self.SelectedFields().slice(-1)[0]?.selectedAggregate() === 'Pivot') {
@@ -7042,18 +7043,22 @@ var reportViewModel = function (options) {
 	}
 	self.WordPage = new WordPageViewModel(self.downloadWord);
 	self.preparePivotData = function () {
-		var pivotColumn = _.find(self.SelectedFields(), function (x) { return x.selectedAggregate() == 'Pivot'; });
+		var pivotColumn = _.filter(self.SelectedFields(), function (x) { return x.selectedAggregate() == 'Pivot'; });
 		var pivotFunction = '';
-		if (pivotColumn) {
-			var pivotColumnIndex = _.findIndex(self.SelectedFields(), function (x) { return x.selectedAggregate() == 'Pivot'; });
-			if (pivotColumnIndex >= 0 && pivotColumnIndex < self.SelectedFields().length - 1) {
-				var nextValue = self.SelectedFields()[pivotColumnIndex + 1];
-				pivotFunction = nextValue.selectedAggregate();
+
+		if (pivotColumn && pivotColumn.length > 0) {
+			var lastPivot = pivotColumn[pivotColumn.length - 1];
+			var lastPivotIndex = _.findIndex(self.SelectedFields(), function (x) { return x.fieldName == lastPivot.fieldName; });
+
+			if (lastPivotIndex >= 0 && lastPivotIndex < self.SelectedFields().length - 1) {
+				var nextValue = self.SelectedFields()[lastPivotIndex + 1];
+				if (nextValue && nextValue.selectedAggregate()) pivotFunction = nextValue.selectedAggregate();
 			}
 		}
+
 		return {
-			pivotColumn: pivotColumn ? pivotColumn.fieldName : '',
-			pivotFunction: pivotColumn && pivotFunction ? pivotFunction : '',
+			pivotColumn: pivotColumn.length ? _.map(pivotColumn, function (x) { return x.fieldName; }).join(',') : '',
+			pivotFunction: pivotFunction,
 		};
 	};
 

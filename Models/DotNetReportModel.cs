@@ -1497,114 +1497,418 @@ namespace ReportBuilder.Web.Models
             return dts;
         }
 
-        public async static Task<(DataTable dt, string sql, int totalRecords)> GetPivotTable(IDatabaseConnection databaseConnection, string connectionString, DataTable dt, string sql, List<string> sqlFields, string reportDataJson, string pivotColumn, string pivotFunction, int pageNumber, int pageSize, string sortBy, bool desc, bool returnSubtotal = false)
+        public async static Task<(DataTable dt, string sql, int totalRecords, List<List<string>> headerRows)>
+        GetPivotTable(
+            IDatabaseConnection databaseConnection,
+            string connectionString,
+            DataTable dt,
+            string sql,
+            List<string> sqlFields,
+            string reportDataJson,
+            string pivotColumnList,
+            string pivotFunction,
+            int pageNumber,
+            int pageSize,
+            string sortBy,
+            bool desc,
+            bool returnSubtotal = false,
+            bool includeColumnTotals = false,
+            bool includeRowTotals = false)
         {
-            var pivotColumnOrder = GetPivotColumnOrder(reportDataJson);
             var dts = new DataTable();
-            var drilldownRow = new List<string>();
             if (dt.Rows.Count == 0)
-                return (dts, "", 0);
+                return (dts, "", 0, new List<List<string>>());
 
-            var dr = dt.Rows[0];
-            int i = 0;
-            foreach (DataColumn dc in dt.Columns)
-            {
-                var col = sqlFields[i++]; //columns.FirstOrDefault(x => x.fieldName == dc.ColumnName) ?? new ReportHeaderColumn();
-                drilldownRow.Add($@"
-                    {{
-                        ""Value"":""{dr[dc]}"",
-                        ""FormattedValue"":""{dr[dc]}"",
-                        ""LabelValue"":""'{dr[dc]}'"",
-                        ""NumericValue"":null,
-                        ""Column"":{{
-                            ""SqlField"":""{col.Substring(0, col.LastIndexOf(" AS "))}"",
-                            ""ColumnName"":""{dc.ColumnName}"",
-                            ""DataType"":""{dc.DataType.ToString()}"",
-                            ""IsNumeric"":{(dc.DataType.Name.StartsWith("Int") || dc.DataType.Name == "Double" || dc.DataType.Name == "Decimal" ? "true" : "false")},
-                            ""FormatType"":""""
-                        }}
-                    }}
-                ");
-            }
+            // -----------------------------------------
+            // Convert comma-separated pivot column list
+            // -----------------------------------------
+            var pivotColumns = pivotColumnList.Split(',')
+                .Select(pc => pc.Trim())
+                .Where(pc => !string.IsNullOrWhiteSpace(pc))
+                .ToList();
 
-            var reportData = reportDataJson.Replace("\"DrillDownRow\":[]", $"\"DrillDownRow\": [{string.Join(",", drilldownRow)}]").Replace("\"IsAggregateReport\":true", "\"IsAggregateReport\":false,\"IsPivotMode\":true");
+            if (pivotColumns.Count == 0)
+                throw new Exception("Pivot requires at least one pivot column.");
+
+            // The LAST dimension is the actual pivot axis
+            string pivotColumn = pivotColumns.Last();
+
+
+            // -----------------------------------------
+            // Get ordering from Report JSON
+            // -----------------------------------------
+            var pivotColumnOrder = GetPivotColumnOrder(reportDataJson);
+
+            // Build drilldown SQL
+            var reportData = reportDataJson.Replace(
+                "\"IsAggregateReport\":true",
+                "\"IsAggregateReport\":false,\"IsPivotMode\":true");
+
             var drilldownSql = RunReportApiCall(reportData);
 
-            if (!string.IsNullOrEmpty(drilldownSql))
+            if (string.IsNullOrEmpty(drilldownSql))
+                return (dts, "", 0, new List<List<string>>());
+
+
+
+            // =====================================================================
+            // 1. Build Base Query (unchanged)
+            // =====================================================================
+            var lastWhereIndex = drilldownSql.LastIndexOf("WHERE");
+            var baseQuery = drilldownSql.Substring(0, lastWhereIndex) + " " + GetWhereClause(sql);
+
+            var baseDataTable = databaseConnection.ExecuteQuery(connectionString, baseQuery);
+
+
+
+            // =====================================================================
+            // 2. Original Month Sorting Support
+            // =====================================================================
+            var monthNames = new List<string>
             {
-                var lastWhereIndex = drilldownSql.LastIndexOf("WHERE");
-                var baseQuery = drilldownSql.Substring(0, lastWhereIndex) + " " + GetWhereClause(sql);
-                var monthNames = new List<string>
+                "january","february","march","april","may","june",
+                "july","august","september","october","november","december"
+            };
+
+
+            // =====================================================================
+            // 3. DISTINCT Pivot Values (Month, Category, etc)
+            // =====================================================================
+            var distinctValues = baseDataTable
+                .AsEnumerable()
+                .Select(row => "[" + Convert.ToString(row[pivotColumn])?.Trim() + "]")
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(x => x != "[]" && x.Length <= 128)
+                .OrderBy(x =>
                 {
-                    "january", "february", "march", "april", "may", "june",
-                    "july", "august", "september", "october", "november", "december"
-                };
-                var baseDataTable = databaseConnection.ExecuteQuery(connectionString, baseQuery.Replace("SELECT ", "SELECT "));
-                var distinctValues = baseDataTable
-                    .AsEnumerable()
-                    .Select(row => "[" + Convert.ToString(row[pivotColumn])?.Trim() + "]")
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Where(x => x != "[]" && x.Length <= 128)
-                    .OrderBy(x =>
-                    {
-                        string lowerTrimmedValue = x.Trim('[', ']').ToLower();
-                        int monthIndex = monthNames.IndexOf(lowerTrimmedValue);
-                        if (monthIndex >= 0)
-                        {
-                            return monthIndex;
-                        }
-                        return int.MaxValue;
-                    })
-                    .ThenBy(x => x)
-                    .ToList();
-                distinctValues = (pivotColumnOrder.Count == distinctValues.Count && !pivotColumnOrder.Except(distinctValues).Any()) ? pivotColumnOrder : distinctValues;
+                    string trimmed = x.Trim('[', ']').ToLower();
+                    int idx = monthNames.IndexOf(trimmed);
+                    return idx >= 0 ? idx : int.MaxValue;
+                })
+                .ThenBy(x => x)
+                .ToList();
 
-                int pivotColumnIndex = baseDataTable.Columns[pivotColumn].Ordinal;
-                string nextColumnName = baseDataTable.Columns[pivotColumnIndex + 1].ColumnName;
-                var validFunctions = new[] { "Sum", "Count", "Avg" };
-                pivotFunction = validFunctions.Contains(pivotFunction) ? pivotFunction : "Max";
+            // Respect user-provided order
+            distinctValues = (pivotColumnOrder.Count == distinctValues.Count &&
+                              !pivotColumnOrder.Except(distinctValues).Any())
+                             ? pivotColumnOrder
+                             : distinctValues;
 
-                if (returnSubtotal)
+
+            // =====================================================================
+            // 4. Get the value column for pivot function
+            // =====================================================================
+            int pivotColumnIndex = baseDataTable.Columns[pivotColumn].Ordinal;
+            string nextColumnName = baseDataTable.Columns[pivotColumnIndex + 1].ColumnName;
+
+            var validFunctions = new[] { "Sum", "Count", "Avg" };
+            pivotFunction = validFunctions.Contains(pivotFunction) ? pivotFunction : "Max";
+
+            int firstAggIndex = sqlFields.FindIndex(f =>
+            {
+                var u = f.ToUpperInvariant();
+                return u.Contains("COUNT(") ||
+                       u.Contains("COUNT DISTINCT(") ||
+                       u.Contains("SUM(") ||
+                       u.Contains("AVG(") ||
+                       u.Contains("MIN(") ||
+                       u.Contains("MAX(");
+            });
+
+            // =====================================================================
+            // 5. Subtotal Query Path (unchanged)
+            // =====================================================================
+            if (returnSubtotal)
+            {
+                var sqlQryforCount = $@"
+                    SELECT 
+                        {string.Join(", ", distinctValues.Select(v => $"SUM(COALESCE({v}, 0)) AS {v}"))}
+                    FROM (
+                        {baseQuery}
+                    ) src
+                    PIVOT (
+                        COUNT([{nextColumnName}]) 
+                        FOR [{pivotColumn}] IN ({string.Join(", ", distinctValues)})
+                    ) AS pvt;
+                ";
+
+                var countdata = databaseConnection.ExecuteQuery(connectionString, sqlQryforCount);
+                return (countdata, sqlQryforCount, 1, new List<List<string>>());
+            }
+
+            //-----------------------------------------
+            // 1. Split row fields and measure fields
+            //-----------------------------------------
+            var rowFields = sqlFields.Take(firstAggIndex).ToList();
+            var measureFields = sqlFields.Skip(firstAggIndex).ToList();
+
+            // Extract row-field aliases only
+            var rowFieldAliases = rowFields.Select(r =>
+            {
+                var parts = r.Split(new[] { " AS " }, StringSplitOptions.RemoveEmptyEntries);
+                return parts.Last().Trim().Trim('[', ']');
+            }).ToList();
+
+
+            //-----------------------------------------
+            // 2. Extract measures: AggFunc + Alias
+            //-----------------------------------------
+            List<(string AggFunc, string Alias)> measures =
+                new List<(string AggFunc, string Alias)>();
+
+            foreach (var mf in measureFields)
+            {
+                var u = mf.ToUpperInvariant();
+                int asPos = u.LastIndexOf(" AS ");
+
+                string alias = mf.Substring(asPos + 4).Trim().Trim('[', ']');
+
+                int paren = u.IndexOf("(");
+                string func = u.Substring(0, paren).Trim(); // COUNT, SUM, etc.
+
+                measures.Add((func, alias));
+            }
+
+            var measureAliases = measures.Select(m => m.Alias).ToList();
+
+
+            //-----------------------------------------
+            // 3. Build inner SELECT per measure
+            //-----------------------------------------
+            string BuildInnerSelect(string measureAlias)
+            {
+                var projected = new List<string>();
+
+                // aliases of row fields only
+                foreach (var rf in rowFields)
                 {
-                    var sqlQryforCount = $@"
-                        SELECT 
-                            {string.Join(", ", distinctValues.Select(v => $"SUM(COALESCE({v}, 0)) AS {v}"))}
-                        FROM (
-                            {baseQuery}
-                        ) src
-                        PIVOT (
-                            COUNT([{nextColumnName}]) 
-                            FOR [{pivotColumn}] IN ({string.Join(", ", distinctValues)})
-                        ) AS pvt;";
-
-                    var countdata = databaseConnection.ExecuteQuery(connectionString, sqlQryforCount);
-                    return (countdata, sqlQryforCount, 1);
+                    var parts = rf.ToUpperInvariant().Split(new[] { " AS " }, StringSplitOptions.RemoveEmptyEntries);
+                    string alias = parts.Last().Trim().Trim('[', ']');
+                    projected.Add($"[{alias}]");
                 }
-                else
+
+                // pivot axis column
+                projected.Add($"[{pivotColumn}]");
+
+                // measure (already a projected column alias)
+                projected.Add($"[{measureAlias}]");
+
+                return $@"
+                    SELECT {string.Join(", ", projected)}
+                    FROM ({baseQuery}) AS src
+                ";
+            }
+
+
+            //-----------------------------------------
+            // 4. Build each measure's pivot query
+            //-----------------------------------------
+            List<string> pivotSubqueries = new List<string>();
+
+            foreach (var m in measures)
+            {
+                string innerSelect = BuildInnerSelect(m.Alias);
+
+                string pivot = $@"
+                    SELECT *
+                    FROM (
+                        {innerSelect}
+                    ) AS x
+                    PIVOT
+                    (
+                        {m.AggFunc} ([{m.Alias}])
+                        FOR [{pivotColumn}] IN ({string.Join(", ", distinctValues)})
+                    ) AS pvt
+                ";
+
+                pivotSubqueries.Add(pivot);
+            }
+
+
+            //-----------------------------------------
+            // 5. Build SELECT list of merged columns
+            //-----------------------------------------
+            StringBuilder selectBuilder = new StringBuilder();
+
+            // row fields
+            foreach (var alias in rowFieldAliases)
+            {
+                selectBuilder.AppendLine($"t0.[{alias}],");
+            }
+
+            // pivot columns (distinctValues) × measures
+            foreach (string dv in distinctValues)
+            {
+                string cleanDv = dv.Trim('[', ']');
+
+                for (int m = 0; m < measureAliases.Count; m++)
                 {
-                    var sqlQry = $@"
-                        SELECT * FROM (
-                            {baseQuery}
-                        ) src
-                        PIVOT (
-                            {pivotFunction} ([{nextColumnName}])
-                            FOR [{pivotColumn}] IN ({string.Join(", ", distinctValues)})
-                        ) AS pvt
-                        ";
-
-                    var sqlCount = $"SELECT COUNT(*) FROM ({sqlQry}) as countQry";
-                    var totalRecords = databaseConnection.GetTotalRecords(connectionString, sqlCount, sql);
-
-                    sqlQry = sqlQry + "\r\n" +
-                        $" ORDER BY {(string.IsNullOrEmpty(sortBy) ? "1" : "1" /*sortBy*/) + (desc ? " DESC" : "")} \r\n" +
-                        $" OFFSET {(pageNumber - 1) * pageSize} ROWS FETCH NEXT {pageSize} ROWS ONLY";
-                    dts = databaseConnection.ExecuteQuery(connectionString, sqlQry);
-                    return (dts, sqlQry, totalRecords);
+                    string measure = measureAliases[m];
+                    selectBuilder.AppendLine($"t{m}.[{cleanDv}] AS [{cleanDv}|{measure}],");
                 }
             }
 
-            return (dts, "", 0);
+            string selectList = selectBuilder.ToString().TrimEnd(',', '\r', '\n');
+
+
+            //-----------------------------------------
+            // 6. Build FROM + JOINs
+            //-----------------------------------------
+            StringBuilder fromBuilder = new StringBuilder();
+
+            // first pivot
+            fromBuilder.AppendLine($"FROM ({pivotSubqueries[0]}) t0");
+
+            // join others
+            for (int i = 1; i < pivotSubqueries.Count; i++)
+            {
+                string alias = $"t{i}";
+                string sub = pivotSubqueries[i].Replace(" AS pvt", $" AS {alias}");
+
+                string joinCond = string.Join(" AND ",
+                    rowFieldAliases.Select(col => $"t0.[{col}] = {alias}.[{col}]")
+                );
+
+                fromBuilder.AppendLine($"INNER JOIN ({sub}) {alias} ON {joinCond}");
+            }
+
+            string fromSql = fromBuilder.ToString();
+
+
+            //-----------------------------------------
+            // 7. FINAL MERGED SQL
+            //-----------------------------------------
+            string finalPivotSql = $@"
+                SELECT
+                {selectList}
+                {fromSql}
+                ";
+
+
+
+            // =====================================================================
+            // 6. MAIN PIVOT SQL (UNTOUCHED)
+            // =====================================================================
+            var sqlQry = $@"
+                SELECT * FROM (
+                    {baseQuery}
+                ) src
+                PIVOT (
+                    {pivotFunction} ([{nextColumnName}])
+                    FOR [{pivotColumn}] IN ({string.Join(", ", distinctValues)})
+                ) AS pvt
+            ";
+
+
+            // =====================================================================
+            // 7. Count + Paging
+            // =====================================================================
+            var sqlCount = $"SELECT COUNT(*) FROM ({sqlQry}) as countQry";
+            var totalRecords = databaseConnection.GetTotalRecords(connectionString, sqlCount, finalPivotSql);
+
+            sqlQry += "\r\n" +
+                $" ORDER BY 1 {(desc ? "DESC" : "")} \r\n" +
+                $" OFFSET {(pageNumber - 1) * pageSize} ROWS FETCH NEXT {pageSize} ROWS ONLY";
+
+            dts = databaseConnection.ExecuteQuery(connectionString, finalPivotSql);
+
+
+
+            // =====================================================================
+            // 8. BUILD MULTI-LEVEL HEADERS (NO SQL CHANGES)
+            // =====================================================================
+            var headerRows = new List<List<string>>();
+            int levels = pivotColumns.Count;
+
+            // Initialize header rows
+            for (int lvl = 0; lvl < levels; lvl++)
+                headerRows.Add(new List<string>());
+
+            // Convert pivot values into multi-level headers
+            foreach (var dv in distinctValues)
+            {
+                string pivotVal = dv.Trim('[', ']');
+
+                var match = baseDataTable.AsEnumerable()
+                    .FirstOrDefault(r => Convert.ToString(r[pivotColumn])?.Trim() == pivotVal);
+
+                if (match == null)
+                {
+                    for (int lvl = 0; lvl < levels; lvl++)
+                        headerRows[lvl].Add("");
+                    continue;
+                }
+
+                for (int lvl = 0; lvl < levels; lvl++)
+                {
+                    string colName = pivotColumns[lvl];
+                    headerRows[lvl].Add(Convert.ToString(match[colName]));
+                }
+            }
+
+
+
+            // =====================================================================
+            // 9. ADD ROW TOTALS
+            // =====================================================================
+            if (includeRowTotals)
+            {
+                if (!dts.Columns.Contains("RowTotal"))
+                    dts.Columns.Add("RowTotal", typeof(decimal));
+
+                foreach (DataRow row in dts.Rows)
+                {
+                    decimal sum = 0;
+
+                    foreach (var dv in distinctValues)
+                    {
+                        string col = dv.Trim('[', ']');
+
+                        if (dts.Columns.Contains(col) &&
+                            decimal.TryParse(Convert.ToString(row[col]), out var v))
+                            sum += v;
+                    }
+
+                    row["RowTotal"] = sum;
+                }
+
+                // Add header for RowTotal (only last level)
+                for (int lvl = 0; lvl < levels; lvl++)
+                    headerRows[lvl].Add(lvl == levels - 1 ? "RowTotal" : "");
+            }
+
+
+
+            // =====================================================================
+            // 10. ADD COLUMN TOTALS
+            // =====================================================================
+            if (includeColumnTotals)
+            {
+                var totalRow = dts.NewRow();
+
+                foreach (var dv in distinctValues)
+                {
+                    string col = dv.Trim('[', ']');
+
+                    decimal colTotal = dts.AsEnumerable().Sum(r =>
+                        decimal.TryParse(Convert.ToString(r[col]), out var v) ? v : 0);
+
+                    totalRow[col] = colTotal;
+                }
+
+                dts.Rows.Add(totalRow);
+
+                // Add "Total" header cell
+                headerRows[0].Add("Total");
+                for (int lvl = 1; lvl < levels; lvl++)
+                    headerRows[lvl].Add("");
+            }
+
+
+
+            return (dts, sqlQry, totalRecords, headerRows);
         }
+
 
         public async static Task<DataSet> GetDrillDownDataAlternate(IDatabaseConnection databaseConnection, string connectionString, DataTable dt, List<string> sqlFields, string reportDataJson)
         {
