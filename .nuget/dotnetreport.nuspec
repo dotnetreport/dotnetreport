@@ -8,13 +8,13 @@
     <projectUrl>https://dotnetreport.com/</projectUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <description>
-      Dotnet Report is a powerful .NET Embedded Analytics and Reporting Solution for ASP.NET Core and MVC applications. Easily add drag-and-drop report building, ad-hoc reporting, interactive dashboards, and data visualization to your web app — no extra servers or third-party dependencies required.
+      Dotnet Report is a powerful .NET Embedded Analytics and Reporting Solution for ASP.NET MVC or Web Forms applications. Easily add drag-and-drop report building, ad-hoc reporting, interactive dashboards, and data visualization to your web app — no extra servers or third-party dependencies required.
 
       Key Features:
       - Ad-hoc Report Builder: Let end-users create, filter, and export custom reports without developer involvement
       - Interactive Dashboards: Build real-time, drill-down dashboards with charts, graphs, and KPI widgets
       - SQL Query Builder: Visual query designer works with any SQL Server, PostgreSQL, or MySQL database
-      - Seamless ASP.NET Integration: Drop-in NuGet package compatible with .NET 6, .NET 7, .NET 8, and .NET Core
+      - Seamless ASP.NET Integration: Drop-in NuGet package compatible with .NET 6, .NET 7, .NET 8, and .NET 4.8
       - Role-Based Access Control: Secure reports and dashboards per user or group
       - Export &amp; Scheduling: Export to PDF, Excel, and CSV; schedule automated report delivery via email
       - Fully Customizable UI: White-label ready with theming support to match your application's design
@@ -34,7 +34,7 @@
       <dependency id="EPPlus" version="4.5.3.2" />
       <dependency id="FontAwesome" version="4.7.0" />
       <dependency id="HtmlSanitizer" version="9.0.892" />
-      <dependency id="PDFsharp" version="1.50.5147" />
+      <dependency id="PDFsharp" version="6.2.4" />
       <dependency id="jQuery" version="3.7.1" />
       <dependency id="jQuery.BlockUI" version="2.70.0" />
       <dependency id="jQuery.UI.Combined" version="1.13.3" />
