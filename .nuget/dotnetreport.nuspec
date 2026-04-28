@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
   <metadata>
     <id>dotnetreport.aspx</id>
-    <version>6.2.5</version>
+    <version>6.3.0</version>
     <authors>Dotnet Report Builder</authors>
     <owners>Dotnet Report Builder</owners>
     <projectUrl>https://dotnetreport.com/</projectUrl>
@@ -14,7 +14,7 @@
       - Ad-hoc Report Builder: Let end-users create, filter, and export custom reports without developer involvement
       - Interactive Dashboards: Build real-time, drill-down dashboards with charts, graphs, and KPI widgets
       - SQL Query Builder: Visual query designer works with any SQL Server, PostgreSQL, or MySQL database
-      - Seamless ASP.NET Integration: Drop-in NuGet package compatible with .NET 6, .NET 7, .NET 8, and .NET 4.8
+      - Seamless ASP.NET Integration: Drop-in NuGet package compatible with all .NET versions
       - Role-Based Access Control: Secure reports and dashboards per user or group
       - Export &amp; Scheduling: Export to PDF, Excel, and CSV; schedule automated report delivery via email
       - Fully Customizable UI: White-label ready with theming support to match your application's design
@@ -74,6 +74,7 @@
     <file src="..\Scripts\leaflet\images\marker-icon.png" target="Content\Scripts\leaflet\images\marker-icon.png" />
     <file src="..\Scripts\leaflet\images\marker-shadow.png" target="Content\Scripts\leaflet\images\marker-shadow.png" />
     <file src="..\Scripts\leaflet.heat\leaflet-heat.js" target="Content\Scripts\leaflet.heat\leaflet-heat.js" />
+    <file src="..\Scripts\echarts.min.js" target="Content\Scripts\echarts.min.js" />
     <file src="..\DotNetReport\Index.aspx" target="Content\DotNetReport\Index.aspx" />
     <file src="..\DotNetReport\Index.aspx.cs" target="Content\DotNetReport\Index.aspx.cs" />
     <file src="..\DotNetReport\Index.aspx.designer.cs" target="Content\DotNetReport\Index.aspx.designer.cs" />
