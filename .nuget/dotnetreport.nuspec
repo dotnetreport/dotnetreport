@@ -34,7 +34,7 @@
       <dependency id="EPPlus" version="4.5.3.3" />
       <dependency id="FontAwesome" version="4.7.0" />
       <dependency id="HtmlSanitizer" version="9.0.892" />
-      <dependency id="PDFsharp" version="6.2.4" />
+      <dependency id="PDFsharp" version="6.1.1" />
       <dependency id="jQuery" version="3.7.1" />
       <dependency id="jQuery.BlockUI" version="2.70.0" />
       <dependency id="jQuery.UI.Combined" version="1.13.3" />
@@ -45,7 +45,7 @@
       <dependency id="lodash" version="4.17.21" />
       <dependency id="Newtonsoft.Json" version="13.0.3" />
       <dependency id="popper.js" version="1.16.1" />
-      <dependency id="PuppeteerSharp" version="20.2.4" />
+      <dependency id="PuppeteerSharp" version="18.0.5" />
       <dependency id="Quartz" version="3.15.1" />
       <dependency id="Select2.js" version="4.0.13" />
       <dependency id="System.Net.Http" version="4.3.4" />

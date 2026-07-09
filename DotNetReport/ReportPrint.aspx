@@ -390,7 +390,6 @@
     <script src="../Scripts/knockout-3.5.1.js"></script>
     <script src="../Scripts/jquery.blockUI.js"></script>
     <script src="../Scripts/bootbox.min.js"></script>
-    <script src="../Scripts/bootstrap-datepicker.js"></script>
     <script src="../Scripts/knockout-sortable.min.js"></script>
     <script src="../Scripts/select2.min.js"></script>
     <script src="../Scripts/lodash.min.js"></script>
