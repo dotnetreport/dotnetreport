@@ -125,16 +125,17 @@ namespace ReportBuilder.WebForms.DotNetReport
         }
         [WebMethod(EnableSession = true)]
         [ScriptMethod(ResponseFormat = ResponseFormat.Json)]
-        public async Task<object> SaveExportSession(string clientId, string userId, string currentUserRole, string dataFilters)
+        public async Task<object> SaveExportSession(string clientId, string currentUserId, string[] currentUserRoles, string dataFilters)
         {
 
             var settings = new DotNetReportSettings
             {
                 ClientId = HttpUtility.HtmlDecode(clientId ?? ""),
-                UserId = HttpUtility.HtmlDecode(userId ?? ""),
-                CurrentUserRole = HttpUtility.HtmlDecode(currentUserRole ?? "")
-                    .Split(',', (char)StringSplitOptions.RemoveEmptyEntries)
-                    .ToList(),
+                UserId = HttpUtility.HtmlDecode(currentUserId ?? ""),
+                CurrentUserRole = currentUserRoles == null ? new List<string>()
+                : currentUserRoles.Where(r => !string.IsNullOrWhiteSpace(r))
+                .Select(r => HttpUtility.HtmlDecode(r))
+                .ToList(),
                 DataFilters = string.IsNullOrEmpty(dataFilters)
                     ? new { }
                     : JsonConvert.DeserializeObject<object>(HttpUtility.HtmlDecode(dataFilters)) ?? new { }
@@ -707,9 +708,6 @@ namespace ReportBuilder.WebForms.DotNetReport
             DotNetReportHelper.CurrentDataFilters = JsonConvert.SerializeObject(settings.DataFilters ?? new { });
             var data = new
             {
-                reportSql = reportSql,
-                connectKey = connectKey,
-                reportType = reportType,
                 pageNumber = pageNumber,
                 pageSize = pageSize,
                 sortBy = sortBy,

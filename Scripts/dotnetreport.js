@@ -7843,7 +7843,16 @@ var reportViewModel = function (options) {
 					pivotColumn: '',
 					pivotFunction: '',
 					useAltPivot: self.appSettings.useAltPivot,
-					userId: self.currentUserId || ''
+					userId: self.currentUserId || '',
+					reportSql: self.currentSql() || '',
+					connectKey: self.currentConnectKey() || '',
+					reportType: self.ReportType() || 'List',
+					pageNumber: self.pager.currentPage() || 1,
+					pageSize: self.pager.pageSize() || self.DefaultPageSize(),
+					sortBy: '',
+					desc: false,
+					reportSeries: '',
+					includeColumnTotal: self.IncludeColumnTotal() || false,
 				}),
 				noBlocking: self.ReportMode()=='dashboard'
 			}).done(function (subtotalsqlResult) {
