@@ -297,7 +297,7 @@
         <div class="table-responsive">
             <table class="table table-hover table-condensed" data-bind="attr: {class: 'table table-striped table-hover table-condensed ' + $parents[2].selectedStyle()}">
                 <thead style="position: sticky; top: -1px; z-index: 2;" data-bind="if: !$parents[2].noHeaderRow(), attr: {id: 'report-table-head' + $parents[2].ReportID()}">
-                    <tr class="no-highlight" data-bind="sortableColumns: { handle: '.sortable', cursor: 'move', placeholder: 'drop-highlight',selectedFields: $parents[2].SelectedFields }">                        
+                    <tr class="no-highlight" data-bind="sortableColumns: { handle: '.sortable', cursor: 'move', placeholder: 'drop-highlight',selectedFields: $parents[2].SelectedFields }">
                         <!-- ko template: 'report-column-header', data: $data -->
                         <!-- /ko-->
                     </tr>
@@ -311,7 +311,7 @@
 
                     <!-- ko if: !$parents[2].useRenderTable() -->
                     <!-- ko foreach: $parent.rows  -->
-                    <tr>                        
+                    <tr>
                         <!-- ko template: 'report-column', data: $data -->
                         <!-- /ko-->
                     </tr>
@@ -348,28 +348,25 @@
                         </td>
                     </tr>
                     <!-- /ko -->
-                     <!-- ko if: nonInlineSubReports().length > 0 -->
-                <tr>
-                    <td data-bind="attr:{colspan: $parent.Columns.length }" style="padding-left: 0px;">
-                        <div data-bind="foreach: nonInlineSubReports">
-                            <div data-bind="template: { name: 'subreport-content', data: $data }"></div>
-                        </div>
-                    </td>
-                </tr>
-                <!-- /ko -->
+                    <!-- ko if: nonInlineSubReports().length > 0 -->
+                    <tr>
+                        <td data-bind="attr:{colspan: $parent.Columns.length }" style="padding-left: 0px;">
+                            <div data-bind="foreach: nonInlineSubReports">
+                                <div data-bind="template: { name: 'subreport-content', data: $data }"></div>
+                            </div>
+                        </td>
+                    </tr>
+                    <!-- /ko -->
                     <!-- /ko -->
                     <!-- /ko-->
                 </tbody>
-                <!-- ko if: $parentContext.$parent.SubTotals().length == 1 && $parentContext.$parentContext.$parent.OuterGroupColumns().length == 0 -->
+                <!-- ko if: $parentContext.$parent.SubTotals().length == 1 && $parentContext.$parentContext.$parent.OuterGroupColumns().length == 0 && $parentContext.$parentContext.$parent.totalRowFormat() == 'row' -->
                 <tfoot data-bind="foreach: $parentContext.$parent.SubTotals">
                     <tr class="sub-total">
-                        <!-- ko if: $parentContext.$parentContext.$parentContext.$parent.canDrilldown() && !$parent.IsDrillDown() && !$parent.CanExpandOption() -->
-                            <td></td>
-                        <!-- /ko -->
                         <!-- ko foreach: Items -->
                         <!-- ko if: Value != 'NA' && Value != 'NaN' && !outerGroup() -->
                         <td data-bind="style: {'background-color': _backColor ?? backColor(), 'color': _fontColor ?? fontColor(), 'font-weight': fontBold() || _fontBold ? 'bold' : 'normal', 'text-align': fieldAlign() ? fieldAlign() : 'right'}">
-                            <div data-bind="style: {'width': fieldWidth }">
+                            <div data-bind="style: {'width': fieldWidth }, attr: {'title': (Column.fieldLabel() || Column.ColumnName) + ' - ' +_aggregate }, visible:  _showInTotalRow != false">
                                 <span class="preserve-space" data-bind="html: formattedVal"></span>
                             </div>
                         </td>
@@ -378,8 +375,74 @@
                     </tr>
                 </tfoot>
                 <!-- /ko -->
+                <!-- ko if: $parentContext.$parentContext.$parent.subTotalPerGroup() && $parentContext.$parent.perGroupSubTotals().length > 0 && $parentContext.$parentContext.$parent.totalRowFormat() == 'row' -->
+                <!-- ko if: $parentContext.$parent.perGroupSubTotals()[$parentContext.$data.groupIndex] && $parentContext.$parent.perGroupSubTotals()[$parentContext.$data.groupIndex].length > 0 -->
+                <tfoot>
+                    <tr class="sub-total" style="border-top: 2px solid #dee2e6;">
+                        <!-- ko foreach: $parentContext.$parent.perGroupSubTotals()[$parentContext.$data.groupIndex] -->
+                        <td data-bind="style: {'text-align': Column.IsNumeric ? 'right' : 'left', 'font-weight': 'bold'}">
+                            <div data-bind="style: {'width': Column.fieldWidth}">
+                                <span class="preserve-space" data-bind="text: formattedVal"></span>
+                            </div>
+                        </td>
+                        <!-- /ko -->
+                    </tr>
+                </tfoot>
+                <!-- /ko -->
+                <!-- /ko -->
             </table>
-        </div></script>
+            <!-- ko if: $parentContext.$parent.SubTotals().length > 0 && $parentContext.$parentContext.$parent.totalRowFormat() == 'table' && $parentContext.$parentContext.$parent.OuterGroupColumns().length == 0 -->
+            <div class="mt-3" style="max-width: 450px;">
+                <table class="table table-bordered table-sm">
+                    <thead>
+                        <tr>
+                            <th>Field</th>
+                            <th class="text-end">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- ko foreach: $parentContext.$parent.SubTotals()[0].Items -->
+                        <!-- ko if: _showInTotalRow != false && Value != 'NA' && Value != 'NaN' -->
+                        <tr>
+                            <td data-bind="text: (Column.fieldLabel() || Column.ColumnName) + ' (' + _aggregate + ')'"></td>
+                            <td class="text-end">
+                                <span class="preserve-space" data-bind="html: formattedVal"></span>
+                            </td>
+                        </tr>
+                        <!-- /ko -->
+                        <!-- /ko -->
+                    </tbody>
+                </table>
+            </div>
+            <!-- /ko -->
+            <!-- ko if: $parentContext.$parent.SubTotals().length > 0 && $parentContext.$parentContext.$parent.totalRowFormat() == 'table' && $parentContext.$parentContext.$parent.OuterGroupColumns().length > 0 && $parentContext.$parentContext.$parent.subTotalPerGroup() -->
+            <!-- ko if: $parentContext.$parent.perGroupSubTotals()[$parentContext.$data.groupIndex] && $parentContext.$parent.perGroupSubTotals()[$parentContext.$data.groupIndex].length > 0 -->
+            <div class="mt-3" style="max-width: 450px;">
+                <table class="table table-bordered table-sm">
+                    <thead>
+                        <tr>
+                            <th>Field</th>
+                            <th class="text-end">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- ko foreach: $parentContext.$parent.perGroupSubTotals()[$parentContext.$data.groupIndex] -->
+                        <!-- ko if: _showInTotalRow != false -->
+                        <tr>
+                            <td data-bind="text: Column.fieldLabel() || Column.ColumnName"></td>
+                            <td class="text-end">
+                                <span class="preserve-space" data-bind="text: formattedVal"></span>
+                            </td>
+                        </tr>
+                        <!-- /ko -->
+                        <!-- /ko -->
+                    </tbody>
+                </table>
+            </div>
+            <!-- /ko -->
+            <!-- /ko -->
+        </div>
+    </script>
     <input type="hidden" id="exportId" value="<%= Session["ExportId"] %>" />
 
     <script src="../Scripts/jquery-3.7.1.min.js"></script>
@@ -433,18 +496,17 @@
                 noBlocking: true,
                 data: JSON.stringify(data)
             }).done(function (result) {
-                console.log(result)
                 if (result && result.exportId) exportId = result.exportId;
             });
             var vm = new reportViewModel({
                 runReportUrl: svc + "Report",
-                execReportUrl: svc + "RunReportUnAuth",
-                runLinkReportUrl: svc + "RunReportLinkUnAuth",
+                execReportUrl: svc + "RunReportUnAuth?exportId=" + exportId,
+                runLinkReportUrl: svc + "RunReportLinkUnAuth?exportId=" + exportId,
                 reportWizard: $("#filter-panel"),
                 reportHeader: "report-header",
                 lookupListUrl: svc + "GetLookupList",
-                apiUrl: svc + "CallReportApiUnAuth",
-                runReportApiUrl: svc + "RunReportApiUnAuth",
+                apiUrl: svc + "CallReportApiUnAuth?exportId=" + exportId,
+                runReportApiUrl: svc + "RunReportApiUnAuth?exportId=" + exportId,
                 reportFilter: htmlDecode('<%= Model.ReportFilter %>'),
                 reportMode: "print",
                 reportSql: '<%= Model.ReportSql %>',

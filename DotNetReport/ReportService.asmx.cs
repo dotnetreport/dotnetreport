@@ -666,7 +666,7 @@ namespace ReportBuilder.WebForms.DotNetReport
         }
         [WebMethod(EnableSession = true)]
         [ScriptMethod(ResponseFormat = ResponseFormat.Json)]
-        public async Task<object> RunReportUnAuth(string method, string reportSql, string connectKey, string reportType, int pageNumber = 1, int pageSize = 50, string sortBy = null,
+        public async Task<object> RunReportUnAuth(string reportSql, string connectKey, string reportType, int pageNumber = 1, int pageSize = 50, string sortBy = null,
             bool desc = false, string reportSeries = null, string pivotColumn = null, string pivotFunction = null, string reportData = null, bool subtotalMode = false, bool adminMode = false, bool useAltPivot = false, bool includeColumnTotal = false)
         {
             string exportId = HttpContext.Current.Request.QueryString["exportId"];
@@ -699,7 +699,7 @@ namespace ReportBuilder.WebForms.DotNetReport
         [WebMethod(EnableSession = true)]
         [ScriptMethod(ResponseFormat = ResponseFormat.Json)]
         public async Task<object> RunReportApiUnAuth(string method, string reportSql, string connectKey, string reportType, int pageNumber = 1, int pageSize = 50, string sortBy = null,
-            bool desc = false, string reportSeries = null, string pivotColumn = null, string pivotFunction = null, string reportData = null, bool subtotalMode = false, bool adminMode = false, bool useAltPivot = false, bool includeColumnTotal = false)
+            bool desc = false, string reportSeries = null, string pivotColumn = null, string pivotFunction = null, string ReportJson = null, bool subtotalMode = false, bool adminMode = false, bool useAltPivot = false, bool includeColumnTotal = false)
         {
             string exportId = HttpContext.Current.Request.QueryString["exportId"];
             var settings = ExportSessionStore.Get(exportId);
@@ -715,7 +715,7 @@ namespace ReportBuilder.WebForms.DotNetReport
                 reportSeries = reportSeries,
                 pivotColumn = pivotColumn,
                 pivotFunction = pivotFunction,
-                reportData = reportData,
+                reportJson = ReportJson,
                 subtotalMode = subtotalMode,
                 adminMode = adminMode,
                 useAltPivot = useAltPivot,
