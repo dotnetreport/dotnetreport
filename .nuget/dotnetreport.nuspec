@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
   <metadata>
     <id>dotnetreport.aspx</id>
-    <version>6.3.2</version>
+    <version>6.3.3</version>
     <authors>Dotnet Report Builder</authors>
     <owners>Dotnet Report Builder</owners>
     <projectUrl>https://dotnetreport.com/</projectUrl>
@@ -34,6 +34,7 @@
       <dependency id="EPPlus" version="4.5.3.3" />
       <dependency id="FontAwesome" version="4.7.0" />
       <dependency id="HtmlSanitizer" version="9.0.892" />
+      <dependency id="HtmlAgilityPack" version="1.12.4" />
       <dependency id="PDFsharp" version="6.1.1" />
       <dependency id="jQuery" version="3.7.1" />
       <dependency id="jQuery.BlockUI" version="2.70.0" />
