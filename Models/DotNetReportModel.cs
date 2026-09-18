@@ -5911,7 +5911,7 @@ namespace ReportBuilder.Web.Models
                             .ToList(),
                         DataFilters = string.IsNullOrEmpty(dataFilters)
                             ? new { }
-                            : System.Text.Json.JsonSerializer.Deserialize<object>(dataFilters) ?? new { },
+                            : JsonConvert.DeserializeObject<object>(dataFilters) ?? new { },
                         CanUseAdminMode = canUseAdminMode
                     }
                 };
