@@ -460,13 +460,29 @@ namespace ReportBuilder.WebForms.DotNetReport
                                     sortBy = $"MIN({match.Value})";
                             }
 
+                            // Month/Year columns are text ("Apr 2026", "04/2026"), so sort them by the underlying date instead
+                            var sortParts = new List<string> { sortBy };
+                            var monthYear = Regex.Match(sortBy, @"^CONVERT\(VARCHAR\(3\),\s*DATENAME\(MONTH,\s*(?<col>.+?)\)\)\s*\+\s*' '\s*\+\s*CONVERT\(VARCHAR\(4\),\s*YEAR\(\k<col>\)\)\s*$");
+                            if (monthYear.Success)
+                            {
+                                var col = monthYear.Groups["col"].Value;
+                                sortParts = new List<string> { $"YEAR({col})", $"MONTH({col})" };
+                            }
+                            var monthYearText = Regex.Match(sortBy, @"^(TO_CHAR|VARCHAR_FORMAT)\((?<col>.+?),\s*'MM/YYYY'\)\s*$");
+                            if (monthYearText.Success)
+                            {
+                                var col = monthYearText.Groups["col"].Value;
+                                sortParts = new List<string> { sql.Contains("Group By") ? $"MIN({col})" : col };
+                            }
+                            var orderBy = string.Join(", ", sortParts.Select(x => x + (desc ? " DESC" : "")));
+
                             if (!sql.Contains("ORDER BY"))
                             {
-                                sql = sql + "ORDER BY " + sortBy + (desc ? " DESC" : "");
+                                sql = sql + "ORDER BY " + orderBy;
                             }
                             else
                             {
-                                sql = sql.Substring(0, sql.IndexOf("ORDER BY")) + "ORDER BY " + sortBy + (desc ? " DESC" : "");
+                                sql = sql.Substring(0, sql.IndexOf("ORDER BY")) + "ORDER BY " + orderBy;
                             }
                         }
 
@@ -1567,7 +1583,12 @@ namespace ReportBuilder.WebForms.DotNetReport
             bool subTotalPerGroup = false,
             string totalRowFormat = "row",
             string filterDetailsText = null,
-            string defaultDateFormat = null)
+            string defaultDateFormat = null,
+            string outerGroupLayout = null,
+            bool outerGroupPageBreak = false,
+            string outerGroupBandStyles = null,
+            string headerStyle = null,
+            bool hideReportName = false)
         {
             var settings = GetSettings();
             if (!string.IsNullOrEmpty(settings.UserId) && settings.UserId != userId)
@@ -1582,8 +1603,10 @@ namespace ReportBuilder.WebForms.DotNetReport
             var columns = string.IsNullOrEmpty(columnDetails) ? new List<ReportHeaderColumn>() : Newtonsoft.Json.JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(columnDetails));
             var onlyAndGroupInDetailColumns = string.IsNullOrEmpty(onlyAndGroupInColumnDetail) ? new List<ReportHeaderColumn>() : Newtonsoft.Json.JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(onlyAndGroupInColumnDetail));
             Func<int, int, bool, Task<string>> linkedReportResolver = hasSubreports ? new Func<int, int, bool, Task<string>>((reportId, filterId, isAdmin) => ResolveLinkedReportTemplate(reportId, filterId, adminMode)) : null;
-            var excel = await DotNetReportHelper.GetExcelFile(reportSql, connectKey, HttpUtility.UrlDecode(reportName), chartData, allExpanded, hasSubreports, HttpUtility.UrlDecode(expandSqls), columns, includeSubtotal, pivot, pivotColumn, pivotFunction, onlyAndGroupInDetailColumns, isSubReport, subTotalPerGroup, totalRowFormat, HttpUtility.UrlDecode(filterDetailsText), linkedReportResolver);
-
+            var excel = await DotNetReportHelper.GetExcelFile(reportSql, connectKey, HttpUtility.UrlDecode(reportName), chartData, allExpanded, hasSubreports, HttpUtility.UrlDecode(expandSqls), columns, includeSubtotal, pivot, pivotColumn, pivotFunction, onlyAndGroupInDetailColumns, isSubReport, subTotalPerGroup, totalRowFormat, HttpUtility.UrlDecode(filterDetailsText), linkedReportResolver, outerGroupLayout: outerGroupLayout, outerGroupPageBreak: outerGroupPageBreak,
+                bandStyles: string.IsNullOrEmpty(outerGroupBandStyles) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<List<NestedBandStyle>>(outerGroupBandStyles),
+                headerStyle: string.IsNullOrEmpty(headerStyle) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<NestedBandStyle>(headerStyle),
+                hideReportName: hideReportName);
             Context.Response.ClearContent();
 
             Context.Response.AddHeader("content-disposition", "attachment; filename=" + HttpUtility.UrlDecode(reportName) + ".xlsx");
@@ -1617,7 +1640,13 @@ namespace ReportBuilder.WebForms.DotNetReport
             string currentUserName = null,
             string currentUserRoles = null,
             string customHtml = null,
-            string defaultDateFormat = null)
+            string defaultDateFormat = null,
+            string headerStyle = null,
+            bool hideReportName = false,
+            string outerGroupLayout = null,
+            bool outerGroupPageBreak = false,
+            string outerGroupBandStyles = null,
+            bool subTotalPerGroup = false)
         {
             var settings = GetSettings();
             if (!string.IsNullOrEmpty(settings.UserId) && settings.UserId != userId)
@@ -1637,7 +1666,12 @@ namespace ReportBuilder.WebForms.DotNetReport
                 footerEveryPage: footerEveryPage,
                 currentUserName: currentUserName,
                 currentUserRoles: currentUserRoles,
-                customHtml: !string.IsNullOrEmpty(customHtml) ? HttpUtility.UrlDecode(customHtml) : null);
+                customHtml: !string.IsNullOrEmpty(customHtml) ? HttpUtility.UrlDecode(customHtml) : null,
+                headerStyle: string.IsNullOrEmpty(headerStyle) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<NestedBandStyle>(headerStyle),
+                hideReportName: hideReportName,
+                outerGroupLayout: outerGroupLayout, outerGroupPageBreak: outerGroupPageBreak,
+                bandStyles: string.IsNullOrEmpty(outerGroupBandStyles) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<List<NestedBandStyle>>(outerGroupBandStyles),
+                subTotalPerGroup: subTotalPerGroup);
             Context.Response.AddHeader("content-disposition", "attachment; filename=" + HttpUtility.UrlDecode(reportName) + ".docx");
             Context.Response.ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             Context.Response.BinaryWrite(word);
@@ -1889,6 +1923,29 @@ namespace ReportBuilder.WebForms.DotNetReport
             IDatabaseConnection databaseConnection = DatabaseConnectionFactory.GetConnection(DotNetReportHelper.dbtype);
 
             return databaseConnection.GetSearchProcedure(value, accountKey, dataConnectKey);
+        }
+        public class DatabaseRelationsCall
+        {
+            public string accountKey { get; set; }
+            public string dataConnectKey { get; set; }
+        }
+        [WebMethod(EnableSession = true)]
+        [ScriptMethod(ResponseFormat = ResponseFormat.Json)]
+        public object GetDatabaseRelations(string dataConnectKey)
+        {
+            try
+            {
+                var settings = GetSettings();
+                if (!settings.CanUseAdminMode) throw new Exception("Not Authorized to access this Resource");
+
+                IDatabaseConnection databaseConnection = DatabaseConnectionFactory.GetConnection(DotNetReportHelper.dbtype);
+                return databaseConnection.GetForeignKeys(dataConnectKey).Result;
+            }
+            catch (Exception ex)
+            {
+                Context.Response.StatusCode = 500;
+                return new { ex.Message };
+            }
         }
         private class checkAccessModel
         {
