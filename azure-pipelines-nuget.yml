@@ -1,0 +1,75 @@
+# Packs the dotnetreport.aspx NuGet package (.nuget/dotnetreport.nuspec) and publishes it to nuget.org
+# on every push to aspx/deploy/nuget.
+#
+# To release, merge aspx/features/sprint into aspx/deploy/nuget, set <version> in .nuget/dotnetreport.nuspec,
+# and push. A version that is already on nuget.org is skipped, so pushes without a version change
+# publish nothing.
+#
+# One-time setup in Azure DevOps:
+#   1. Pipelines > New pipeline > Azure Repos Git > DotNetReportApp > Existing Azure Pipelines YAML file >
+#      branch aspx/deploy/nuget, path /azure-pipelines-nuget.yml. Choose Save, not Run.
+#   2. Edit > Variables: add NuGetApiKey (the same nuget.org key as the other packages), and tick
+#      "Keep this value secret".
+
+trigger:
+  branches:
+    include:
+      - aspx/deploy/nuget
+
+pr: none
+
+pool:
+  vmImage: windows-latest
+
+variables:
+  nuspec: .nuget\dotnetreport.nuspec
+  packageDir: $(Build.ArtifactStagingDirectory)\nupkg
+
+steps:
+  - powershell: |
+      [xml]$nuspec = Get-Content "$(nuspec)"
+      $id = $nuspec.package.metadata.id
+      $version = $nuspec.package.metadata.version
+      Write-Host "$id $version"
+      Write-Host "##vso[task.setvariable variable=packageVersion]$version"
+      Write-Host "##vso[build.updatebuildnumber]$version-$(Build.BuildId)"
+    displayName: Read package version
+
+  # The nuspec is packed through an empty project, so the pipeline uses the .NET SDK's NuGet rather
+  # than the old nuget.exe in .nuget/, which does not understand <readme>.
+  - powershell: |
+      $packDir = Join-Path $env:AGENT_TEMPDIRECTORY 'pack'
+      New-Item -ItemType Directory -Force -Path $packDir | Out-Null
+      @'
+      <Project Sdk="Microsoft.NET.Sdk">
+        <PropertyGroup>
+          <TargetFramework>netstandard2.0</TargetFramework>
+          <IncludeBuildOutput>false</IncludeBuildOutput>
+          <NoWarn>NU5100;NU5110;NU5111;NU5128</NoWarn>
+        </PropertyGroup>
+      </Project>
+      '@ | Set-Content (Join-Path $packDir 'pack.csproj')
+
+      dotnet pack (Join-Path $packDir 'pack.csproj') -o "$(packageDir)" `
+        -p:NuspecFile="$(Build.SourcesDirectory)\$(nuspec)" `
+        -p:NuspecBasePath="$(Build.SourcesDirectory)\.nuget"
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      Get-ChildItem "$(packageDir)" | Format-Table Name, Length | Out-String | Write-Host
+    displayName: Pack $(packageVersion)
+
+  - task: PublishPipelineArtifact@1
+    displayName: Save package
+    inputs:
+      targetPath: $(packageDir)
+      artifact: nupkg
+
+  - powershell: |
+      dotnet nuget push "$(packageDir)\*.nupkg" `
+        --api-key $env:NUGET_API_KEY `
+        --source https://api.nuget.org/v3/index.json `
+        --skip-duplicate
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    displayName: Publish to nuget.org
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/aspx/deploy/nuget'))
+    env:
+      NUGET_API_KEY: $(NuGetApiKey)
