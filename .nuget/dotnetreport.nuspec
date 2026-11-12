@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
   <metadata>
     <id>dotnetreport.aspx</id>
-    <version>6.3.5</version>
+    <version>6.4.0</version>
     <authors>Dotnet Report Builder</authors>
     <owners>Dotnet Report Builder</owners>
     <projectUrl>https://dotnetreport.com/</projectUrl>
@@ -90,6 +90,9 @@
     <file src="..\DotNetReport\Setup.aspx" target="Content\DotNetReport\Setup.aspx" />
     <file src="..\DotNetReport\Setup.aspx.cs" target="Content\DotNetReport\Setup.aspx.cs" />
     <file src="..\DotNetReport\Setup.aspx.designer.cs" target="Content\DotNetReport\Setup.aspx.designer.cs" />
+    <file src="..\DotNetReport\Users.aspx" target="Content\DotNetReport\Users.aspx" />
+    <file src="..\DotNetReport\Users.aspx.cs" target="Content\DotNetReport\Users.aspx.cs" />
+    <file src="..\DotNetReport\Users.aspx.designer.cs" target="Content\DotNetReport\Users.aspx.designer.cs" />
     <file src="..\DotNetReport\Dashboard.aspx" target="Content\DotNetReport\Dashboard.aspx" />
     <file src="..\DotNetReport\Dashboard.aspx.cs" target="Content\DotNetReport\Dashboard.aspx.cs" />
     <file src="..\DotNetReport\Dashboard.aspx.designer.cs" target="Content\DotNetReport\Dashboard.aspx.designer.cs" />
@@ -97,6 +100,7 @@
     <file src="..\Models\DotNetReportModel.cs" target="Content\Models\DotNetReportModel.cs" />
     <file src="..\Scripts\dotnetreport-helper.js" target="Content\Scripts\dotnetreport-helper.js" />
     <file src="..\Scripts\dotnetreport-setup.js" target="Content\Scripts\dotnetreport-setup.js" />
+    <file src="..\Scripts\dotnetreport-users.js" target="Content\Scripts\dotnetreport-users.js" />
     <file src="..\Scripts\dotnetreport.js" target="Content\Scripts\dotnetreport.js" />
     <file src="..\Scripts\bootstrap-editable.min.js" target="Content\Scripts\bootstrap-editable.min.js" />
     <file src="..\Scripts\tribute.min.js" target="Content\Scripts\tribute.min.js" />
