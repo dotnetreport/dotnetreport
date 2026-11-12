@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
   <metadata>
     <id>dotnetreport.mvc</id>
-    <version>6.3.5</version>
+    <version>6.4.0</version>
     <authors>Dotnet Report Builder</authors>
     <owners>Dotnet Report Builder</owners>
     <projectUrl>https://dotnetreport.com/</projectUrl>
@@ -69,6 +69,7 @@
     <file src="..\Models\DotNetReportModel.cs" target="Content\Models\DotNetReportModel.cs" />
     <file src="..\Scripts\dotnetreport-helper.js" target="Content\Scripts\dotnetreport-helper.js" />
     <file src="..\Scripts\dotnetreport-setup.js" target="Content\Scripts\dotnetreport-setup.js" />
+    <file src="..\Scripts\dotnetreport-users.js" target="Content\Scripts\dotnetreport-users.js" />
     <file src="..\Scripts\dotnetreport.js" target="Content\Scripts\dotnetreport.js" />
     <file src="..\Scripts\tribute.min.js" target="Content\Scripts\tribute.min.js" />
     <file src="..\Scripts\gridstack\gridstack.min.css" target="Content\Scripts\gridstack\gridstack.min.css" />
@@ -96,6 +97,7 @@
     <file src="..\Views\DotNetReport\ReportPrint.cshtml" target="Content\Views\DotNetReport\ReportPrint.cshtml" />
     <file src="..\Views\DotNetReport\Dashboard.cshtml" target="Content\Views\DotNetReport\Dashboard.cshtml" />
     <file src="..\Views\DotNetSetup\Index.cshtml" target="Content\Views\DotNetSetup\Index.cshtml" />
+    <file src="..\Views\DotNetSetup\Users.cshtml" target="Content\Views\DotNetSetup\Users.cshtml" />
     <file src="..\Views\shared\_Layout.Report.cshtml" target="Content\Views\shared\_Layout.Report.cshtml" />
     <file src="..\Views\shared\_DotnetReportHeaderPartial.cshtml" target="Content\Views\shared\_DotnetReportHeaderPartial.cshtml" />
     <file src="..\Views\shared\_DotnetReportJsLibrariesPartial.cshtml" target="Content\Views\shared\_DotnetReportJsLibrariesPartial.cshtml" />
