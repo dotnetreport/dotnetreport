@@ -163,11 +163,12 @@ var manageViewModel = function (options) {
 
 		q.persistQuery = function (c) {
 			ajaxcall({
-				url: options.reportsApiUrl,
-				data: {
+				url: options.apiUrl,
+				type: 'POST',
+				data: JSON.stringify({
 					method: options.saveEmailQueryUrl,
 					model: JSON.stringify({ id: c.id(), name: c.name(), description: c.description(), queryClientId: c.clientId(), queryType: c.queryType(), sqlQuery: c.sqlQuery() })
-				}
+				})
 			}).done(function (x) {
 				if (x.d) x = x.d;
 				if (x.result) x = x.result;

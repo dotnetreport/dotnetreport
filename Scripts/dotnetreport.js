@@ -15770,15 +15770,16 @@ var dashboardViewModel = function (options) {
 
 			// Save the schedule
 			ajaxcall({
-				url: options.apiUrl,
-				data: {
+				url: options.apiUrl.replace('CallReportApi', 'CallPostReportApi'),
+				type: 'POST',
+				data: JSON.stringify({
 					method: "/ReportApi/SaveDashboardSchedule",
 					model: JSON.stringify({
 						adminMode: self.adminMode(),
 						dashboardId: self.scheduleDashboardModal.dashboardId(),
 						scheduleData: JSON.stringify(scheduleData)
 					})
-				}
+				})
 			}).done(function (result) {
 				toastr.success('Schedule saved successfully');
 				$('#modal-schedule-dashboard').modal('hide');
@@ -15863,11 +15864,12 @@ var dashboardViewModel = function (options) {
 		};
 
 		ajaxcall({
-			url: options.apiUrl,
-			data: {
+			url: options.apiUrl.replace('CallReportApi', 'CallPostReportApi'),
+			type: 'POST',
+			data: JSON.stringify({
 				method: "/ReportApi/SaveDashboard",
 				model: JSON.stringify(model)
-			}
+			})
 		}).done(function (result) {
 			if (result.d) { result = result.d; }
 			if (result.result) { result = result.result; }
