@@ -3006,6 +3006,79 @@ namespace ReportBuilder.Web.Models
             return DataTableToDotNetReportDataModel(data.dt, data.sqlFields);
         }
 
+        // Row count of an encrypted report query; -1 when it can't be counted (EXEC/CALL or error)
+        public static int GetReportRowCount(string reportSql, string connectKey)
+        {
+            try
+            {
+                var sql = Decrypt(reportSql);
+                var qry = new SqlQuery { sql = sql };
+                if (sql.StartsWith("{\"sql\""))
+                {
+                    qry = JsonConvert.DeserializeObject<SqlQuery>(sql);
+                    sql = qry.sql;
+                    if (!string.IsNullOrEmpty(qry.dbType)) dbtype = qry.dbType;
+                }
+                if (sql.StartsWith("EXEC") || sql.StartsWith("CALL")) return -1;
+
+                var sqlCount = GetCountSql(sql, SplitSqlColumns(sql, dbtype));
+                var databaseConnection = DatabaseConnectionFactory.GetConnection(dbtype);
+                return databaseConnection.GetTotalRecords(GetConnectionString(connectKey), sqlCount, sql, qry.parameters);
+            }
+            catch
+            {
+                return -1;
+            }
+        }
+
+        // COUNT(*) over a report query; duplicate aliases are renamed so the derived table is valid
+        public static string GetCountSql(string sql, List<string> sqlFields)
+        {
+            var countFields = new List<string>(sqlFields);
+            var aliasCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            bool anyDuped = false;
+            for (int f = 0; f < countFields.Count; f++)
+            {
+                var aliasPos = countFields[f].LastIndexOf(" AS ", StringComparison.Ordinal);
+                if (aliasPos < 0) continue;
+                var expr = countFields[f].Substring(0, aliasPos);
+                var aliasToken = countFields[f].Substring(aliasPos + 4).Trim();
+                var alias = aliasToken.Trim('[', ']', '`', '"');
+                if (aliasCounts.TryGetValue(alias, out var count))
+                {
+                    aliasCounts[alias] = ++count;
+                    var open = aliasToken.StartsWith("`") ? "`" : aliasToken.StartsWith("\"") ? "\"" : "[";
+                    var close = open == "[" ? "]" : open;
+                    countFields[f] = $"{expr} AS {open}{alias}_{count}{close}";
+                    anyDuped = true;
+                }
+                else
+                {
+                    aliasCounts[alias] = 1;
+                }
+            }
+            var countSource = sql;
+            if (anyDuped)
+            {
+                var selectEnd = sql.IndexOf("{FROM}", StringComparison.OrdinalIgnoreCase);
+                if (selectEnd >= 0) // custom SQL has no {FROM} placeholder — leave it untouched
+                {
+                    var selectPrefix = Regex.Match(sql, @"^\s*SELECT\s+(TOP\s+\d+\s+)?(DISTINCT\s+)?", RegexOptions.IgnoreCase).Value;
+                    countSource = selectPrefix + string.Join(", ", countFields) + sql.Substring(selectEnd);
+                }
+            }
+            var countInner = countSource.Replace("{FROM}", "FROM");
+            int countOrderByIndex = countInner.LastIndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase);
+            if (countOrderByIndex > -1)
+            {
+                countInner = countInner.Substring(0, countOrderByIndex).Trim();
+            }
+
+            return dbtype == "Oracle"
+                ? "SELECT COUNT(*) FROM (" + countInner + ") countQry"
+                : "SELECT COUNT(*) FROM (" + countInner + ") AS countQry";
+        }
+
         /// <summary>
         /// Runs a saved data-driven query and returns its full result set. Callers pick the columns
         /// they need, so the same stored query can feed recipient lists today and user, role or

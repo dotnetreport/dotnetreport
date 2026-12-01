@@ -376,7 +376,7 @@ namespace ReportBuilder.Web.Jobs
                                             {
                                                 if (IsMatrix(r)) { files.Add(await MatrixFile(r)); continue; }
                                                 pivotInfo = PreparePivotData(r.Columns);
-                                                fileData = await DotNetReportHelper.GetPdfFile(JobScheduler.WebAppRootUrl + "/DotnetReport/ReportPrint", r.ReportId, r.ReportSql, r.ConnectKey, r.ReportName, schedule.UserId, clientId, dataFilters: schedule.DataFilters ?? "", expandSqls: r.ReportData, pivotColumn: pivotInfo.PivotColumn, pivotFunction: pivotInfo.PivotFunction, canUseAdminMode: true,pageSize:schedule.SelectedPageSize,pageOrientation:schedule.SelectedPageOrientation);
+                                                fileData = UseAltPdf(r) ? await GetPdfFileAlt(r, schedule, pivotInfo) : await DotNetReportHelper.GetPdfFile(JobScheduler.WebAppRootUrl + "/DotnetReport/ReportPrint", r.ReportId, r.ReportSql, r.ConnectKey, r.ReportName, schedule.UserId, clientId, dataFilters: schedule.DataFilters ?? "", expandSqls: r.ReportData, pivotColumn: pivotInfo.PivotColumn, pivotFunction: pivotInfo.PivotFunction, canUseAdminMode: true,pageSize:schedule.SelectedPageSize,pageOrientation:schedule.SelectedPageOrientation);
                                                 files.Add(fileData);
                                             }
 
@@ -385,7 +385,7 @@ namespace ReportBuilder.Web.Jobs
                                         else
                                         {
                                             pivotInfo = PreparePivotData(reportToRun.Columns);
-                                            fileData = await DotNetReportHelper.GetPdfFile(JobScheduler.WebAppRootUrl + "/DotnetReport/ReportPrint", reportToRun.ReportId, reportToRun.ReportSql, reportToRun.ConnectKey, reportToRun.ReportName, schedule.UserId, clientId, dataFilters: schedule.DataFilters ?? "", expandSqls: reportToRun.ReportData, pivotColumn: pivotInfo.PivotColumn, pivotFunction: pivotInfo.PivotFunction, canUseAdminMode: true, pageSize: schedule.SelectedPageSize, pageOrientation: schedule.SelectedPageOrientation);
+                                            fileData = UseAltPdf(reportToRun) ? await GetPdfFileAlt(reportToRun, schedule, pivotInfo) : await DotNetReportHelper.GetPdfFile(JobScheduler.WebAppRootUrl + "/DotnetReport/ReportPrint", reportToRun.ReportId, reportToRun.ReportSql, reportToRun.ConnectKey, reportToRun.ReportName, schedule.UserId, clientId, dataFilters: schedule.DataFilters ?? "", expandSqls: reportToRun.ReportData, pivotColumn: pivotInfo.PivotColumn, pivotFunction: pivotInfo.PivotFunction, canUseAdminMode: true, pageSize: schedule.SelectedPageSize, pageOrientation: schedule.SelectedPageOrientation);
                                         }
                                         fileExt = ".pdf"; 
                                         break;
@@ -567,6 +567,27 @@ namespace ReportBuilder.Web.Jobs
         }
 
         private static bool IsMatrix(DotNetReportScheduleModel r) => string.Equals(r?.ReportType, "Matrix", StringComparison.OrdinalIgnoreCase);
+
+        // Same cutoff as the browser export, larger reports skip Chromium
+        private const int AltPdfRowLimit = 1000;
+
+        private static bool UseAltPdf(DotNetReportScheduleModel r)
+        {
+            if (!new[] { "List", "Summary", "Pivot" }.Contains(r.ReportType)) return false;
+            try
+            {
+                if (!string.IsNullOrEmpty(r.ReportSettings) && (JObject.Parse(r.ReportSettings)["subReports"] as JArray)?.Count > 0) return false;
+            }
+            catch { /* unreadable settings, we can ignore */ }
+            return DotNetReportHelper.GetReportRowCount(r.ReportSql, r.ConnectKey) > AltPdfRowLimit;
+        }
+
+        private static async Task<byte[]> GetPdfFileAlt(DotNetReportScheduleModel r, ReportSchedule schedule, (string PivotColumn, string PivotFunction) pivotInfo)
+        {
+            return await DotNetReportHelper.GetPdfFileAlt(r.ReportSql, r.ConnectKey, r.ReportName, columns: r.Columns, expandSqls: r.ReportData, includeSubtotal: r.IncludeSubTotals,
+                pivot: r.ReportType == "Pivot", pivotColumn: pivotInfo.PivotColumn, pivotFunction: pivotInfo.PivotFunction, pageSize: schedule.SelectedPageSize, pageOrientation: schedule.SelectedPageOrientation,
+                subTotalPerGroup: ExcelSettings(r.ReportSettings).subTotalPerGroup, reportType: r.ReportType);
+        }
 
         private static string MatrixFormat(string scheduleFormat)
         {
