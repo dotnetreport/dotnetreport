@@ -3560,7 +3560,8 @@ namespace ReportBuilder.Web.Models
                 if (!useAltPivot)
                 {
                     var pd = await DotNetReportHelper.GetPivotTable(databaseConnection, connectionString, dt, qry.sql, sqlFields, expandSqls, pivotColumn, pivotFunction, 1, int.MaxValue, null, false, parameters: qry.parameters);
-                    dt = pd.dt;
+                    // no data gives a pivot with no columns
+                    if (pd.dt.Columns.Count > 0) dt = pd.dt;
                     if (!string.IsNullOrEmpty(pd.sql)) qry.sql = pd.sql;
                     allExpanded = false;
                 }
