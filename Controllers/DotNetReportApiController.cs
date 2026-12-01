@@ -740,51 +740,7 @@ namespace ReportBuilder.Web.Controllers
                         sqlFields = DotNetReportHelper.SplitSqlColumns(sql, DotNetReportHelper.dbtype);
                         bool hasDistinct = Regex.IsMatch(sql, @"^\s*SELECT\s+(TOP\s+\d+\s+)?DISTINCT\b", RegexOptions.IgnoreCase);
 
-                        var countFields = new List<string>(sqlFields);
-                        var aliasCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                        bool anyDuped = false;
-                        for (int f = 0; f < countFields.Count; f++)
-                        {
-                            var aliasPos = countFields[f].LastIndexOf(" AS ", StringComparison.Ordinal);
-                            if (aliasPos < 0) continue;
-                            var expr = countFields[f].Substring(0, aliasPos);
-                            var aliasToken = countFields[f].Substring(aliasPos + 4).Trim();
-                            var alias = aliasToken.Trim('[', ']', '`', '"');
-                            if (aliasCounts.TryGetValue(alias, out var count))
-                            {
-                                aliasCounts[alias] = ++count;
-                                var open = aliasToken.StartsWith("`") ? "`" : aliasToken.StartsWith("\"") ? "\"" : "[";
-                                var close = open == "[" ? "]" : open;
-                                countFields[f] = $"{expr} AS {open}{alias}_{count}{close}";
-                                anyDuped = true;
-                            }
-                            else
-                            {
-                                aliasCounts[alias] = 1;
-                            }
-                        }
-                        var countSource = sql;
-                        if (anyDuped)
-                        {
-                            var selectEnd = sql.IndexOf("{FROM}", StringComparison.OrdinalIgnoreCase);
-                            if (selectEnd >= 0) // custom SQL has no {FROM} placeholder — leave it untouched
-                            {
-                                var selectPrefix = Regex.Match(sql, @"^\s*SELECT\s+(TOP\s+\d+\s+)?(DISTINCT\s+)?",
-                                                                RegexOptions.IgnoreCase).Value;
-                                countSource = selectPrefix + string.Join(", ", countFields) + sql.Substring(selectEnd);
-                            }
-                        }
-                        var countInner = countSource.Replace("{FROM}", "FROM");
-                        int countOrderByIndex = countInner.LastIndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase);
-                        if (countOrderByIndex > -1)
-                        {
-                            countInner = countInner.Substring(0, countOrderByIndex).Trim();
-                        }
-
-                        if (DotNetReportHelper.dbtype == "Oracle")
-                            sqlCount = "SELECT COUNT(*) FROM (" + countInner + ") countQry";
-                        else
-                            sqlCount = "SELECT COUNT(*) FROM (" + countInner + ") AS countQry";
+                        sqlCount = DotNetReportHelper.GetCountSql(sql, sqlFields);
 
                         // sortBy is posted by the browser, so it can only name one of the report's own columns
                         if (!String.IsNullOrEmpty(sortBy))

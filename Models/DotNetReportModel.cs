@@ -2974,7 +2974,8 @@ namespace ReportBuilder.Web.Models
         }
 
 
-        private async static Task<(DataTable dt, SqlQuery qry, List<string> sqlFields)> GetDataTable(string reportSql, string connectKey)
+        // Decrypts a report query and splits its columns without running it
+        private static (SqlQuery qry, List<string> sqlFields) ParseReportSql(string reportSql)
         {
             var qry = new SqlQuery();
             var sql = Decrypt(reportSql);
@@ -2988,7 +2989,13 @@ namespace ReportBuilder.Web.Models
             {
                 qry.sql = sql;
             }
-            var sqlFields = SplitSqlColumns(sql);
+            return (qry, SplitSqlColumns(sql));
+        }
+
+        private async static Task<(DataTable dt, SqlQuery qry, List<string> sqlFields)> GetDataTable(string reportSql, string connectKey)
+        {
+            var (qry, sqlFields) = ParseReportSql(reportSql);
+            var sql = qry.sql;
 
             // Execute sql
             var connectionString = DotNetReportHelper.GetConnectionString(connectKey);
@@ -4225,9 +4232,7 @@ namespace ReportBuilder.Web.Models
             {
                 var connectionString = DotNetReportHelper.GetConnectionString(connectKey);
                 IDatabaseConnection databaseConnection = DatabaseConnectionFactory.GetConnection(dbtype);
-                var data = await GetDataTable(reportSql, connectKey);
-                var qry = data.qry;
-                var sqlFields = data.sqlFields;
+                var (qry, sqlFields) = ParseReportSql(reportSql); // dt already holds the data
                 if (onlyAndGroupInDetailColumns != null && onlyAndGroupInDetailColumns.Any())
                 {
                     columns.AddRange(onlyAndGroupInDetailColumns);
