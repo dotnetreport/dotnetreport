@@ -4987,10 +4987,12 @@ var reportViewModel = function (options) {
 	};
 
 	self.pager.currentPage.subscribe(function () {
+		if (self.isMatrix()) return; // the matrix isn't paged
 		self.ExecuteReportQuery(self.currentSql(), self.currentConnectKey(), self.ReportSeries, true);
 	});
 
 	self.pager.pageSize.subscribe(function () {
+		if (self.isMatrix()) return;
 		self.ExecuteReportQuery(self.currentSql(), self.currentConnectKey(), self.ReportSeries, true);
 	});
 
@@ -7875,6 +7877,10 @@ var reportViewModel = function (options) {
 				self.matrixCollapsed({});
 				self.matrixMessage(result.Message || '');
 				self.matrixResult(result);
+				self.pager.pages(1);
+				self.pager.currentPage(1);
+				var countLeaves = function (n) { return !n ? 0 : (n.Children && n.Children.length ? _.sumBy(n.Children, countLeaves) : 1); };
+				self.pager.totalRecords(result.Rows && result.Rows.Children ? _.sumBy(result.Rows.Children, countLeaves) : 0);
 				if (!self._matrixSaved) self._matrixSaved = matrixLayout();
 				self.updateMatrixLayoutChanged();
 			});
