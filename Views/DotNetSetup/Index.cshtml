@@ -213,20 +213,6 @@
     <!-- /ko -->
     <div class="tab-content">
         <div role="tabpanel" class="tab-pane active" id="connection">
-            <ul class="nav nav-tabs" id="appSettingsTabs" role="tablist">
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link active" id="workspace-settings-tab" data-bs-toggle="tab" data-bs-target="#workspaceSettings" type="button" role="tab">Workspace</button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="general-settings-tab" data-bs-toggle="tab" data-bs-target="#generalSettings" type="button" role="tab">General</button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="email-settings-tab" data-bs-toggle="tab" data-bs-target="#emailSettings" type="button" role="tab">Email</button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="subscription-tab" data-bs-toggle="tab" data-bs-target="#subscriptionInfo" type="button" role="tab" data-bind="click: function () { settings.loadSubscription(); return true; }">Subscription</button>
-                </li>
-            </ul>
             <div class="tab-content mt-3" style="padding-bottom: 80px;">
             <div class="tab-pane fade show active" id="workspaceSettings" role="tabpanel" aria-labelledby="workspace-settings-tab">
             <b>Manage Workspace</b>
@@ -319,153 +305,6 @@
                     <button class="btn btn-primary btn-sm" data-bind="click: importStart, visible: false">Import Connection</button>
                 </div>
             </div>
-            </div>
-            <div class="tab-pane fade" id="emailSettings" role="tabpanel" aria-labelledby="email-settings-tab">
-                <div data-bind="with: settings">
-                    <b>Email</b>
-                    <p>How emails are sent. Settings are saved locally.</p>
-                    <hr />
-                    <div class="col-sm-12 col-lg-10 col-xl-9">
-                        <div class="card">
-                            <div class="card-body">
-                                <div class="col-lg-8">
-                                        <div class="mb-3"><b><i class="fa fa-envelope me-1 text-primary"></i> Email Settings</b></div>
-                                    <div class="mb-3">
-                                        <label class="form-label fw-bold small">Send with</label>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="radio" name="emailProvider" id="emailProviderSmtp" value="smtp" data-bind="checked: emailProvider">
-                                            <label class="form-check-label" for="emailProviderSmtp">SMTP server</label>
-                                        </div>
-                                        <div class="form-check">
-                                            <input class="form-check-input" type="radio" name="emailProvider" id="emailProviderSendGrid" value="sendgrid" data-bind="checked: emailProvider">
-                                            <label class="form-check-label" for="emailProviderSendGrid">SendGrid</label>
-                                        </div>
-                                    </div>
-                                    <div class="row g-2 mb-3">
-                                        <div class="col-md-6">
-                                            <label class="form-label small fw-bold mb-1">From email</label>
-                                            <input class="form-control form-control-sm" type="email" placeholder="reports@yourcompany.com" data-bind="value: emailAddress">
-                                        </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label small fw-bold mb-1">From name</label>
-                                            <input class="form-control form-control-sm" placeholder="Reports" data-bind="value: emailName">
-                                        </div>
-                                    </div>
-
-                                    <!-- ko if: emailProvider() !== 'sendgrid' -->
-                                    <div class="row g-2 mb-3">
-                                        <div class="col-md-8">
-                                            <label class="form-label small fw-bold mb-1">SMTP server</label>
-                                            <input class="form-control form-control-sm" placeholder="smtp.yourcompany.com" data-bind="value: emailServer">
-                                        </div>
-                                        <div class="col-md-4">
-                                            <label class="form-label small fw-bold mb-1">Port</label>
-                                            <input class="form-control form-control-sm" type="number" placeholder="587" data-bind="value: emailPort">
-                                        </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label small fw-bold mb-1">User name</label>
-                                            <input class="form-control form-control-sm" autocomplete="off" data-bind="value: emailUsername">
-                                        </div>
-                                        <div class="col-md-6">
-                                            <label class="form-label small fw-bold mb-1">Password</label>
-                                            <input class="form-control form-control-sm" type="password" autocomplete="new-password" placeholder="Leave as is to keep the saved one" data-bind="value: emailPassword">
-                                        </div>
-                                        <div class="col-12">
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="checkbox" id="emailEnableSsl" data-bind="checked: emailEnableSsl">
-                                                <label class="form-check-label" for="emailEnableSsl">Use SSL/TLS</label>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <!-- /ko -->
-
-                                    <!-- ko if: emailProvider() === 'sendgrid' -->
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-bold mb-1">SendGrid API key</label>
-                                        <input class="form-control form-control-sm" type="password" autocomplete="new-password" placeholder="Leave as is to keep the saved one" data-bind="value: sendGridApiKey">
-                                        <div class="form-text">Needs the Mail Send permission. The From email must be a verified sender in SendGrid.</div>
-                                    </div>
-                                    <!-- /ko -->
-
-                                        <button type="button" class="btn btn-primary btn-sm" data-bind="click: saveEmailSettings"><i class="fa fa-save"></i> Save Email Settings</button>
-                                        <button type="button" class="btn btn-outline-secondary btn-sm ms-1" data-bind="click: openTestEmail"><i class="fa fa-paper-plane"></i> Send Test Email</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="modal" id="test-email-modal" tabindex="-1" role="dialog" aria-hidden="true">
-                        <div class="modal-dialog" role="document">
-                            <div class="modal-content">
-                                <div class="modal-header">
-                                    <h5 class="modal-title"><i class="fa fa-paper-plane"></i> Send a Test Email</h5>
-                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                </div>
-                                <div class="modal-body">
-                                    <label class="form-label small fw-bold mb-1">Send to</label>
-                                    <input class="form-control form-control-sm" type="email" placeholder="you@yourcompany.com" data-bind="textInput: testEmailTo, event: { keypress: function(d, e) { if (e.keyCode === 13) { sendTestEmail(); return false; } return true; } }">
-                                    <div class="form-text">Uses the saved settings, so save any changes first.</div>
-                                </div>
-                                <div class="modal-footer">
-                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                                    <button type="button" class="btn btn-primary" data-bind="click: sendTestEmail"><i class="fa fa-paper-plane"></i> Send</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="tab-pane fade" id="subscriptionInfo" role="tabpanel" aria-labelledby="subscription-tab">
-                <div data-bind="with: settings">
-                    <b>Subscription</b>
-                    <p>Your Dotnet Report plan.</p>
-                    <hr />
-                    <div class="text-muted" data-bind="visible: !subscription() && !subscriptionError()"><i class="fa fa-spinner fa-spin"></i> Loading...</div>
-                    <div class="alert alert-danger small py-2" data-bind="visible: subscriptionError, text: subscriptionError"></div>
-                    <!-- ko with: subscription -->
-                    <div style="max-width: 640px;">
-                        <div class="alert py-2 small" data-bind="visible: expired || expiringSoon, css: expired ? 'alert-danger' : 'alert-warning'">
-                            <i class="fa fa-exclamation-triangle"></i>
-                            <span data-bind="text: expired ? 'Your subscription has expired.' : 'Your subscription ends in ' + daysLeft + (daysLeft === 1 ? ' day.' : ' days.')"></span>
-                            Contact us to renew.
-                        </div>
-                        <div class="card">
-                            <div class="card-body">
-                                <div class="d-flex align-items-center mb-3">
-                                    <div class="me-auto">
-                                        <div class="text-muted small">Plan</div>
-                                        <div class="fs-4 fw-bold" data-bind="text: plan"></div>
-                                    </div>
-                                    <span class="badge fs-6" data-bind="css: expired ? 'bg-danger' : isTrial ? 'bg-info text-dark' : 'bg-success', text: expired ? 'Expired' : isTrial ? 'Trial' : 'Active'"></span>
-                                </div>
-                                <div class="row g-3 small">
-                                    <div class="col-sm-6" data-bind="visible: purchased">
-                                        <div class="text-muted">Started</div>
-                                        <div data-bind="text: purchased"></div>
-                                    </div>
-                                    <div class="col-sm-6">
-                                        <div class="text-muted" data-bind="text: expired ? 'Ended' : 'Renews or ends'"></div>
-                                        <div data-bind="text: expires"></div>
-                                    </div>
-                                    <div class="col-sm-6" data-bind="visible: businessName">
-                                        <div class="text-muted">Account</div>
-                                        <div data-bind="text: businessName"></div>
-                                    </div>
-                                    <div class="col-sm-6" data-bind="visible: primaryContact || primaryEmail">
-                                        <div class="text-muted">Primary contact</div>
-                                        <div data-bind="text: primaryContact"></div>
-                                        <div class="text-muted" data-bind="text: primaryEmail"></div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="card-footer d-flex gap-2">
-                                <a class="btn btn-sm btn-primary" href="https://dotnetreport.com" target="_blank" rel="noopener"><i class="fa fa-external-link"></i> Manage subscription</a>
-                                <a class="btn btn-sm btn-light" href="https://dotnetreport.com/docs/" target="_blank" rel="noopener"><i class="fa fa-book"></i> Documentation</a>
-                            </div>
-                        </div>
-                    </div>
-                    <!-- /ko -->
-                </div>
             </div>
             </div>
         </div>
@@ -1267,6 +1106,22 @@
         </div>
 
         <div role="tabpanel" id="settings" class="tab-pane">
+            <ul class="nav nav-tabs" id="appSettingsTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="general-settings-tab" data-bs-toggle="tab" data-bs-target="#generalSettings" type="button" role="tab">General</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="email-settings-tab" data-bs-toggle="tab" data-bs-target="#emailSettings" type="button" role="tab">Email</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="subscription-tab" data-bs-toggle="tab" data-bs-target="#subscriptionInfo" type="button" role="tab" data-bind="click: function () { settings.loadSubscription(); return true; }">Subscription</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="application-settings-tab" data-bs-toggle="tab" data-bs-target="#applicationSettings" type="button" role="tab">Application</button>
+                </li>
+            </ul>
+            <div class="tab-content mt-3" style="padding-bottom: 80px;">
+            <div class="tab-pane fade show active" id="generalSettings" role="tabpanel" aria-labelledby="general-settings-tab">
             <!-- ── Account Level Settings ── -->
             <b>Account Settings</b>
             <p>Configure advanced account options for all users.</p>
@@ -1420,9 +1275,155 @@
                     </div>
                 </div>
             </div>
+            </div>
+            <div class="tab-pane fade" id="emailSettings" role="tabpanel" aria-labelledby="email-settings-tab">
+                <div data-bind="with: settings">
+                    <b>Email</b>
+                    <p>How emails are sent. Settings are saved locally.</p>
+                    <hr />
+                    <div class="col-sm-12 col-lg-10 col-xl-9">
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="col-lg-8">
+                                        <div class="mb-3"><b><i class="fa fa-envelope me-1 text-primary"></i> Email Settings</b></div>
+                                    <div class="mb-3">
+                                        <label class="form-label fw-bold small">Send with</label>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="radio" name="emailProvider" id="emailProviderSmtp" value="smtp" data-bind="checked: emailProvider">
+                                            <label class="form-check-label" for="emailProviderSmtp">SMTP server</label>
+                                        </div>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="radio" name="emailProvider" id="emailProviderSendGrid" value="sendgrid" data-bind="checked: emailProvider">
+                                            <label class="form-check-label" for="emailProviderSendGrid">SendGrid</label>
+                                        </div>
+                                    </div>
+                                    <div class="row g-2 mb-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-bold mb-1">From email</label>
+                                            <input class="form-control form-control-sm" type="email" placeholder="reports@yourcompany.com" data-bind="value: emailAddress">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-bold mb-1">From name</label>
+                                            <input class="form-control form-control-sm" placeholder="Reports" data-bind="value: emailName">
+                                        </div>
+                                    </div>
 
-            <hr />
+                                    <!-- ko if: emailProvider() !== 'sendgrid' -->
+                                    <div class="row g-2 mb-3">
+                                        <div class="col-md-8">
+                                            <label class="form-label small fw-bold mb-1">SMTP server</label>
+                                            <input class="form-control form-control-sm" placeholder="smtp.yourcompany.com" data-bind="value: emailServer">
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label small fw-bold mb-1">Port</label>
+                                            <input class="form-control form-control-sm" type="number" placeholder="587" data-bind="value: emailPort">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-bold mb-1">User name</label>
+                                            <input class="form-control form-control-sm" autocomplete="off" data-bind="value: emailUsername">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-bold mb-1">Password</label>
+                                            <input class="form-control form-control-sm" type="password" autocomplete="new-password" placeholder="Leave as is to keep the saved one" data-bind="value: emailPassword">
+                                        </div>
+                                        <div class="col-12">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" id="emailEnableSsl" data-bind="checked: emailEnableSsl">
+                                                <label class="form-check-label" for="emailEnableSsl">Use SSL/TLS</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <!-- /ko -->
 
+                                    <!-- ko if: emailProvider() === 'sendgrid' -->
+                                    <div class="mb-3">
+                                        <label class="form-label small fw-bold mb-1">SendGrid API key</label>
+                                        <input class="form-control form-control-sm" type="password" autocomplete="new-password" placeholder="Leave as is to keep the saved one" data-bind="value: sendGridApiKey">
+                                        <div class="form-text">Needs the Mail Send permission. The From email must be a verified sender in SendGrid.</div>
+                                    </div>
+                                    <!-- /ko -->
+
+                                        <button type="button" class="btn btn-primary btn-sm" data-bind="click: saveEmailSettings"><i class="fa fa-save"></i> Save Email Settings</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm ms-1" data-bind="click: openTestEmail"><i class="fa fa-paper-plane"></i> Send Test Email</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="modal" id="test-email-modal" tabindex="-1" role="dialog" aria-hidden="true">
+                        <div class="modal-dialog" role="document">
+                            <div class="modal-content">
+                                <div class="modal-header">
+                                    <h5 class="modal-title"><i class="fa fa-paper-plane"></i> Send a Test Email</h5>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body">
+                                    <label class="form-label small fw-bold mb-1">Send to</label>
+                                    <input class="form-control form-control-sm" type="email" placeholder="you@yourcompany.com" data-bind="textInput: testEmailTo, event: { keypress: function(d, e) { if (e.keyCode === 13) { sendTestEmail(); return false; } return true; } }">
+                                    <div class="form-text">Uses the saved settings, so save any changes first.</div>
+                                </div>
+                                <div class="modal-footer">
+                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                    <button type="button" class="btn btn-primary" data-bind="click: sendTestEmail"><i class="fa fa-paper-plane"></i> Send</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="tab-pane fade" id="subscriptionInfo" role="tabpanel" aria-labelledby="subscription-tab">
+                <div data-bind="with: settings">
+                    <b>Subscription</b>
+                    <p>Your Dotnet Report plan.</p>
+                    <hr />
+                    <div class="text-muted" data-bind="visible: !subscription() && !subscriptionError()"><i class="fa fa-spinner fa-spin"></i> Loading...</div>
+                    <div class="alert alert-danger small py-2" data-bind="visible: subscriptionError, text: subscriptionError"></div>
+                    <!-- ko with: subscription -->
+                    <div style="max-width: 640px;">
+                        <div class="alert py-2 small" data-bind="visible: expired || expiringSoon, css: expired ? 'alert-danger' : 'alert-warning'">
+                            <i class="fa fa-exclamation-triangle"></i>
+                            <span data-bind="text: expired ? 'Your subscription has expired.' : 'Your subscription ends in ' + daysLeft + (daysLeft === 1 ? ' day.' : ' days.')"></span>
+                            Contact us to renew.
+                        </div>
+                        <div class="card">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center mb-3">
+                                    <div class="me-auto">
+                                        <div class="text-muted small">Plan</div>
+                                        <div class="fs-4 fw-bold" data-bind="text: plan"></div>
+                                    </div>
+                                    <span class="badge fs-6" data-bind="css: expired ? 'bg-danger' : isTrial ? 'bg-info text-dark' : 'bg-success', text: expired ? 'Expired' : isTrial ? 'Trial' : 'Active'"></span>
+                                </div>
+                                <div class="row g-3 small">
+                                    <div class="col-sm-6" data-bind="visible: purchased">
+                                        <div class="text-muted">Started</div>
+                                        <div data-bind="text: purchased"></div>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <div class="text-muted" data-bind="text: expired ? 'Ended' : 'Renews or ends'"></div>
+                                        <div data-bind="text: expires"></div>
+                                    </div>
+                                    <div class="col-sm-6" data-bind="visible: businessName">
+                                        <div class="text-muted">Account</div>
+                                        <div data-bind="text: businessName"></div>
+                                    </div>
+                                    <div class="col-sm-6" data-bind="visible: primaryContact || primaryEmail">
+                                        <div class="text-muted">Primary contact</div>
+                                        <div data-bind="text: primaryContact"></div>
+                                        <div class="text-muted" data-bind="text: primaryEmail"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="card-footer d-flex gap-2">
+                                <a class="btn btn-sm btn-primary" href="https://dotnetreport.com" target="_blank" rel="noopener"><i class="fa fa-external-link"></i> Manage subscription</a>
+                                <a class="btn btn-sm btn-light" href="https://dotnetreport.com/docs/" target="_blank" rel="noopener"><i class="fa fa-book"></i> Documentation</a>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- /ko -->
+                </div>
+            </div>
+            <div class="tab-pane fade" id="applicationSettings" role="tabpanel" aria-labelledby="application-settings-tab">
             <!-- ── Local App Settings ── -->
             <b>Application Settings</b>
             <p>Configure local application-level settings (stored in <code>appsettings.dotnetreport.json</code>).</p>
@@ -1450,6 +1451,8 @@
                         </div>
                     </div>
                 </div>
+            </div>
+            </div>
             </div>
         </div>
     </div>
