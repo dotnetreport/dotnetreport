@@ -3783,7 +3783,6 @@ var reportViewModel = function (options) {
 				if (typeof actions === 'string') {
 					try { actions = JSON.parse(actions); } catch (e) { console.error('AI: could not parse actions string:', e); }
 				}
-				console.log('AI actions received:', actions);
 				self.applyAiActions(actions);
 			}
 
@@ -3805,7 +3804,6 @@ var reportViewModel = function (options) {
 	self.applyAiActions = function (actions, runOpts) {
 		var applied = $.Deferred();
 		try {
-			console.log('AI: applying actions:', JSON.stringify(actions));
 
 			// Set report name/description
 			if (actions.reportName) self.ReportName(actions.reportName);
@@ -3854,13 +3852,10 @@ var reportViewModel = function (options) {
 				var tableIndex = 0;
 
 				// Log available tables for debugging
-				console.log('AI: available tables:', _.map(self.Tables(), function (t) { return { name: t.tableName, display: t.displayName }; }));
-				console.log('AI: requested tables:', tableNames);
 
 				// Process tables sequentially (each loadTableFields is async)
 				var processNextTable = function () {
 					if (tableIndex >= tableNames.length) {
-						console.log('AI: all tables processed, SelectedFields count:', self.SelectedFields().length);
 						// All tables processed — now apply report type, filters, settings, and run
 						self._applyAiPostFields(actions, runOpts, applied);
 						return;
@@ -3886,13 +3881,11 @@ var reportViewModel = function (options) {
 						return;
 					}
 
-					console.log('AI: loading fields for table:', table.tableName, '(id:', table.tableId, ')');
 
 					// Load fields for this table (same as user clicking a table in the UI)
 					var loadPromise = self.loadTableFields(table);
 					if (loadPromise && loadPromise.done) {
 						loadPromise.done(function () {
-							console.log('AI: fields loaded for', table.tableName, '— available fields:', _.map(self.ChooseFields(), function (cf) { return cf.fieldName; }));
 
 							// Fields are now in self.ChooseFields() — find and select the ones AI wants
 							_.forEach(requestedFields, function (rf) {
@@ -3904,7 +3897,6 @@ var reportViewModel = function (options) {
 								});
 
 								if (chosenField) {
-									console.log('AI: matched field:', rf.field, '→', chosenField.fieldName, '(id:', chosenField.fieldId, ')');
 
 									// Check if already selected
 									var alreadySelected = _.find(self.SelectedFields(), function (sf) {
@@ -3931,7 +3923,6 @@ var reportViewModel = function (options) {
 											else console.warn('AI: aggregate "' + aggToSet + '" not in allowed options:', allowedAggs.join(', '));
 										}
 										chosenField.selectedAggregate(aggToSet);
-										console.log('AI: set aggregate on', chosenField.fieldName, '→', aggToSet);
 									}
 
 									// Set groupInGraph
@@ -4016,7 +4007,6 @@ var reportViewModel = function (options) {
 					if (self.reportHtml.editor) {
 						self.reportHtml.editor.summernote('code', htmlContent);
 					}
-					console.log('AI: set HTML template, length:', htmlContent.length);
 				}, 500);
 			}
 
@@ -4091,7 +4081,6 @@ var reportViewModel = function (options) {
 			if (actions.customFields && actions.customFields.length > 0) {
 				_.forEach(actions.customFields, function (cf) {
 					try {
-						console.log('AI: creating custom SQL field:', cf.label, 'function:', cf.sqlFunction);
 
 						// Set up the formula state
 						self.formulaFieldLabel(cf.label || 'Custom');
@@ -4106,8 +4095,7 @@ var reportViewModel = function (options) {
 						// Set field reference if provided
 						if (cf.fieldRef) {
 							var parts = cf.fieldRef.split('>');
-							var fieldDisplayName = (parts.length > 1 ? parts[1] : parts[0]).trim();
-							sqlField.selectedField(fieldDisplayName);
+							sqlField.selectedField(parts.length > 1 ? parts[0].trim() + ' > ' + parts[1].trim() : parts[0].trim());
 							// Find the table ID for the field
 							if (parts.length > 1) {
 								var tblName = parts[0].trim().toLowerCase().replace(/[\s_]/g, '');
@@ -4138,21 +4126,18 @@ var reportViewModel = function (options) {
 
 						// Set else case
 						if (cf.elseCase) {
-							var elseEl = document.getElementById('condition-else');
-							if (elseEl) elseEl.textContent = cf.elseCase;
+							$('[id="condition-else"]').text(cf.elseCase);
 						}
 
 						// For "Other" (raw SQL), set the custom SQL directly
 						if (cf.sqlFunction === 'Other' && cf.customSQL) {
 							sqlField.customSQL(cf.customSQL);
 							sqlField.fieldSql(cf.customSQL);
-							var customSqlEl = document.getElementById('custom-sql');
-							if (customSqlEl) customSqlEl.textContent = cf.customSQL;
+							$('[id="custom-sql"]').text(cf.customSQL); // the editor can be on the page more than once
 						}
 
 						// Generate the SQL and create the field
 						var generatedSql = sqlField.generateSQL();
-						console.log('AI: generated SQL for custom field:', generatedSql);
 
 						// Create the field using existing formula field infrastructure
 						var field = self.getEmptyFormulaField();
@@ -4173,7 +4158,6 @@ var reportViewModel = function (options) {
 						}
 
 						self.SelectedFields.push(setupField);
-						console.log('AI: custom SQL field added:', cf.label);
 
 					} catch (cfError) {
 						console.error('AI: error creating custom field:', cf.label, cfError);
@@ -14962,13 +14946,13 @@ var sqlFieldModel = function (options) {
 			inputValue: encodeURIComponent(self.inputValue()),
 			fieldSql: encodeURIComponent(self.generateSQL()),
 			customSQL: encodeURIComponent(self.customSQL()),
-			conditions: (self.conditions() || []).map(c => {
-				c.field = encodeURIComponent(c.field);
-				c.value = encodeURIComponent(c.value);
-				c.result = encodeURIComponent(c.result);
-				c.conditionDisplay = encodeURIComponent(c.conditionDisplay);
-				return c;
-			}),
+			conditions: (self.conditions() || []).map(c => ({
+				...c,
+				field: encodeURIComponent(c.field),
+				value: encodeURIComponent(c.value),
+				result: encodeURIComponent(c.result),
+				conditionDisplay: encodeURIComponent(c.conditionDisplay)
+			})),
 			elseCase: encodeURIComponent($(self.getActiveSelector() + '[id="condition-else"]').text())
 		};
 	}
@@ -14980,15 +14964,16 @@ var sqlFieldModel = function (options) {
 		self.inputValue(decodeURIComponent(x.inputValue));
 		self.fieldSql(decodeURIComponent(x.fieldSql));
 		self.customSQL(decodeURIComponent(x.customSQL));
-		self.conditions((x.conditions ||[]).map(c => {
-			c.field = decodeURIComponent(c.field);
-			c.value = decodeURIComponent(c.value);
-			c.result = decodeURIComponent(c.result);
-			c.conditionDisplay = decodeURIComponent(c.conditionDisplay);
-			return c;
-		}));
+		self.conditions((x.conditions || []).map(c => ({
+			...c,
+			field: decodeURIComponent(c.field),
+			value: decodeURIComponent(c.value),
+			result: decodeURIComponent(c.result),
+			conditionDisplay: decodeURIComponent(c.conditionDisplay)
+		})));
 		$('[id="condition-else"]').text(decodeURIComponent(x.elseCase));
-		$('[id="custom-sql"]').text(self.fieldSql());
+		// fields saved by the AI before this fix have an empty fieldSql but keep customSQL
+		$('[id="custom-sql"]').text(self.fieldSql() || (self.selectedSqlFunction() == 'Other' ? self.customSQL() : ''));
 	}
 
 	self.clear = function () {

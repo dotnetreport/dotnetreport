@@ -306,7 +306,11 @@ ko.bindingHandlers.datepicker = {
         if (value === null || value === undefined) {
             $(element).datepicker("setDate", null);
             $(element).val('');
+        } else if (value && isNaN(new Date(value).getTime())) {
+            $(element).val(value).addClass('is-invalid').attr('title', 'This is not a valid date, please pick a date');
+            return;
         } else if (value) {
+            $(element).removeClass('is-invalid').removeAttr('title');
             var fmt = $(element).datepicker("option", "dateFormat") || window._defaultDateFormat || 'mm/dd/yy';
             var formattedDate = $.datepicker.formatDate(fmt, new Date(value));
             if (formattedDate !== $(element).val()) {
