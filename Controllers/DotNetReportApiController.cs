@@ -316,7 +316,21 @@ namespace ReportBuilder.Web.Controllers
             {
                 throw new Exception("User context mismatch");
             }
-            return string.IsNullOrEmpty(method) || string.IsNullOrEmpty(model) ? Ok() : await ExecuteCallReportApi(method, model, userId);
+            try
+            {
+                return string.IsNullOrEmpty(method) || string.IsNullOrEmpty(model) ? Ok() : await ExecuteCallReportApi(method, model, userId);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == null)
+            {
+                return ApiUnavailable();
+            }
+        }
+
+        // no response at all, so the API service isn't running or the url is wrong
+        private IActionResult ApiUnavailable()
+        {
+            var settings = GetSettings();
+            return StatusCode(503, new { Message = "Can't reach the Dotnet Report API service" + (settings.CanUseAdminMode ? " at " + settings.ApiUrl : "") + ". Please make sure it's running." });
         }
 
         // Account level changes are only available in Admin Mode, the front end flag can be tampered with so check it here too
@@ -637,6 +651,59 @@ namespace ReportBuilder.Web.Controllers
             return await ExecuteRunReport(data, data.adminmode || GetUserPermissions(settings).Contains(DotNetReportPermissions.ViewSql));
         }
 
+        // Matrix report: runs the grouped query and any subtotal level queries, then builds the row x column matrix
+        [ValidateAntiForgeryToken]
+        [HttpPost]
+        public async Task<IActionResult> RunMatrixReport([FromBody] MatrixRunParameters data)
+        {
+            var settings = GetSettings();
+            if (!settings.CanUseAdminMode) data.adminmode = false;
+            var showSql = data.adminmode || GetUserPermissions(settings).Contains(DotNetReportPermissions.ViewSql);
+            DotNetReportHelper.CurrentDataFilters = JsonSerializer.Serialize(settings.DataFilters ?? new { });
+
+            MatrixResultModel result;
+            try
+            {
+                async Task<DotNetReportResultModel> Run(string reportSql)
+                {
+                    await ValidateAccess(settings.UserId, HttpUtility.HtmlDecode(reportSql ?? ""), adminMode: data.adminmode);
+                    var response = await ExecuteRunReport(new RunReportParameters
+                    {
+                        reportSql = reportSql,
+                        connectKey = data.connectKey,
+                        reportType = "Matrix",
+                        pageNumber = 1,
+                        pageSize = MatrixBuilder.MaxSourceRows,
+                        sortBy = "",
+                        adminmode = data.adminmode
+                    }, showSql) as JsonResult;
+                    var model = response?.Value as DotNetReportResultModel;
+                    if (model == null || model.HasError) throw new Exception(model?.Exception ?? "The report could not be run");
+                    return model;
+                }
+
+                var main = await Run(data.reportSql);
+                var levels = new Dictionary<(int rows, int cols), DotNetReportDataModel>();
+                foreach (var level in data.levels ?? new List<MatrixLevelSql>())
+                {
+                    levels[(level.rows, level.cols)] = (await Run(level.sql)).ReportData;
+                }
+
+                result = MatrixBuilder.Build(main.ReportData, data.rowCount, data.colCount, data.valueAggregates ?? new List<string>(), levels);
+                result.ReportSql = main.ReportSql;
+                if ((main.Pager?.TotalRecords ?? 0) > MatrixBuilder.MaxSourceRows)
+                {
+                    result.Truncated = true;
+                    result.Message = $"Only the first {MatrixBuilder.MaxSourceRows:N0} groups are shown. Add a filter or use fewer fields in Rows and Columns.";
+                }
+            }
+            catch (Exception ex)
+            {
+                result = new MatrixResultModel { HasError = true, Exception = ex.Message };
+            }
+            return new JsonResult(result, new JsonSerializerOptions() { PropertyNamingPolicy = null });
+        }
+
         [HttpPost]
         [AllowAnonymous]
         public async Task<IActionResult> RunReportUnAuth([FromQuery] string exportId, [FromBody] RunReportParameters data)
@@ -670,6 +737,21 @@ namespace ReportBuilder.Web.Controllers
             settings.CanUseAdminMode = true;
             DotNetReportHelper.CurrentDataFilters = JsonSerializer.Serialize(settings.DataFilters ?? new { });
             return await ExecuteCallReportApi(data.Method, JsonSerializer.Serialize(data), data.userId, settings);
+        }
+
+        // returns the report's own SQL for the column the grid asked to sort by, or "" if it isn't one
+        private static string GetReportSortField(string sortBy, List<string> sqlFields)
+        {
+            var sort = sortBy.Trim();
+            foreach (var field in sqlFields)
+            {
+                var asPos = field.LastIndexOf(" AS ", StringComparison.Ordinal);
+                var expr = (asPos >= 0 ? field.Substring(0, asPos) : field).Trim().Replace("__jsonc__", "");
+                var alias = asPos >= 0 ? field.Substring(asPos + 4).Trim() : "";
+                if (sort == expr) return expr;
+                if (alias != "" && (sort == alias || sort == alias.Trim('[', ']', '`', '"'))) return alias;
+            }
+            return "";
         }
 
         // SQL only for Admin Mode or View SQL
@@ -732,51 +814,13 @@ namespace ReportBuilder.Web.Controllers
                         sqlFields = DotNetReportHelper.SplitSqlColumns(sql, DotNetReportHelper.dbtype);
                         bool hasDistinct = Regex.IsMatch(sql, @"^\s*SELECT\s+(TOP\s+\d+\s+)?DISTINCT\b", RegexOptions.IgnoreCase);
 
-                        var countFields = new List<string>(sqlFields);
-                        var aliasCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-                        bool anyDuped = false;
-                        for (int f = 0; f < countFields.Count; f++)
-                        {
-                            var aliasPos = countFields[f].LastIndexOf(" AS ", StringComparison.Ordinal);
-                            if (aliasPos < 0) continue;
-                            var expr = countFields[f].Substring(0, aliasPos);
-                            var aliasToken = countFields[f].Substring(aliasPos + 4).Trim();
-                            var alias = aliasToken.Trim('[', ']', '`', '"');
-                            if (aliasCounts.TryGetValue(alias, out var count))
-                            {
-                                aliasCounts[alias] = ++count;
-                                var open = aliasToken.StartsWith("`") ? "`" : aliasToken.StartsWith("\"") ? "\"" : "[";
-                                var close = open == "[" ? "]" : open;
-                                countFields[f] = $"{expr} AS {open}{alias}_{count}{close}";
-                                anyDuped = true;
-                            }
-                            else
-                            {
-                                aliasCounts[alias] = 1;
-                            }
-                        }
-                        var countSource = sql;
-                        if (anyDuped)
-                        {
-                            var selectEnd = sql.IndexOf("{FROM}", StringComparison.OrdinalIgnoreCase);
-                            if (selectEnd >= 0) // custom SQL has no {FROM} placeholder — leave it untouched
-                            {
-                                var selectPrefix = Regex.Match(sql, @"^\s*SELECT\s+(TOP\s+\d+\s+)?(DISTINCT\s+)?",
-                                                                RegexOptions.IgnoreCase).Value;
-                                countSource = selectPrefix + string.Join(", ", countFields) + sql.Substring(selectEnd);
-                            }
-                        }
-                        var countInner = countSource.Replace("{FROM}", "FROM");
-                        int countOrderByIndex = countInner.LastIndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase);
-                        if (countOrderByIndex > -1)
-                        {
-                            countInner = countInner.Substring(0, countOrderByIndex).Trim();
-                        }
+                        sqlCount = DotNetReportHelper.GetCountSql(sql, sqlFields);
 
-                        if (DotNetReportHelper.dbtype == "Oracle")
-                            sqlCount = "SELECT COUNT(*) FROM (" + countInner + ") countQry";
-                        else
-                            sqlCount = "SELECT COUNT(*) FROM (" + countInner + ") AS countQry";
+                        // sortBy is posted by the browser, so it can only name one of the report's own columns
+                        if (!String.IsNullOrEmpty(sortBy))
+                        {
+                            sortBy = GetReportSortField(sortBy, sqlFields);
+                        }
 
                         if (!String.IsNullOrEmpty(sortBy))
                         {
@@ -1164,8 +1208,15 @@ namespace ReportBuilder.Web.Controllers
         [HttpGet]
         public async Task<IActionResult> GetDashboards(bool adminMode = false)
         {
-            var model = await GetDashboardsData(adminMode);          
-            return Ok(model);
+            try
+            {
+                var model = await GetDashboardsData(adminMode);
+                return Ok(model);
+            }
+            catch (HttpRequestException ex) when (ex.StatusCode == null)
+            {
+                return ApiUnavailable();
+            }
         }
 
 
@@ -2004,6 +2055,10 @@ namespace ReportBuilder.Web.Controllers
 
                 return new JsonResult(model, new JsonSerializerOptions() { PropertyNamingPolicy = null });
             }
+            catch (HttpRequestException ex) when (ex.StatusCode == null)
+            {
+                return ApiUnavailable();
+            }
             catch (Exception ex)
             {
                 return new JsonResult(new { Message = ex.Message }, new JsonSerializerOptions() { PropertyNamingPolicy = null }) { StatusCode = (int)HttpStatusCode.InternalServerError };
@@ -2462,7 +2517,12 @@ namespace ReportBuilder.Web.Controllers
            [FromForm] string filterDetailsText = null,
            [FromForm] string reportDescription = null,
            [FromForm] string defaultDateFormat = null,
-           [FromForm] string reportType = null)
+           [FromForm] string reportType = null,
+           [FromForm] string outerGroupLayout = null,
+           [FromForm] bool outerGroupPageBreak = false,
+           [FromForm] string outerGroupBandStyles = null,
+           [FromForm] string headerStyle = null,
+           [FromForm] string groupHeadingStyle = null)
         {
             GetSettings(); // must be called directly here so CurrentDataFilters flows to RunReportApiCall
             reportSql = HttpUtility.HtmlDecode(reportSql);
@@ -2474,7 +2534,11 @@ namespace ReportBuilder.Web.Controllers
             var columns = columnDetails == null ? new List<ReportHeaderColumn>() : JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(columnDetails));
             var onlyAndGroupInDetailColumns = string.IsNullOrEmpty(onlyAndGroupInColumnDetail) ? new List<ReportHeaderColumn>() : Newtonsoft.Json.JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(onlyAndGroupInColumnDetail));
 
-            var pdf = await DotNetReportHelper.GetPdfFileAlt(reportSql, connectKey, reportName, chartData, allExpanded, expandSqls, columns, includeSubtotal, pivot, pivotColumn, pivotFunction, pageSize, pageOrientation, subTotalPerGroup, HttpUtility.UrlDecode(filterDetailsText), HttpUtility.UrlDecode(reportDescription), onlyAndGroupInDetailColumns, reportType);
+            var pdf = await DotNetReportHelper.GetPdfFileAlt(reportSql, connectKey, reportName, chartData, allExpanded, expandSqls, columns, includeSubtotal, pivot, pivotColumn, pivotFunction, pageSize, pageOrientation, subTotalPerGroup, HttpUtility.UrlDecode(filterDetailsText), HttpUtility.UrlDecode(reportDescription), onlyAndGroupInDetailColumns, reportType,
+                outerGroupLayout: outerGroupLayout, outerGroupPageBreak: outerGroupPageBreak,
+                bandStyles: string.IsNullOrEmpty(outerGroupBandStyles) ? null : JsonConvert.DeserializeObject<List<NestedBandStyle>>(outerGroupBandStyles),
+                headerStyle: string.IsNullOrEmpty(headerStyle) ? null : JsonConvert.DeserializeObject<NestedBandStyle>(headerStyle),
+                groupHeadingStyle: string.IsNullOrEmpty(groupHeadingStyle) ? null : JsonConvert.DeserializeObject<NestedBandStyle>(groupHeadingStyle));
 
             return File(pdf, "application/pdf", reportName + ".pdf");
         }
@@ -2510,11 +2574,27 @@ namespace ReportBuilder.Web.Controllers
             [FromForm] string outerGroupLayout = null,
             [FromForm] bool outerGroupPageBreak = false,
             [FromForm] string outerGroupBandStyles = null,
-            [FromForm] bool subTotalPerGroup = false)
+            [FromForm] bool subTotalPerGroup = false,
+            [FromForm] string printUrl = null,
+            [FromForm] int reportId = 0,
+            [FromForm] string reportType = null)
         {
-            GetSettings(); // must be called directly here so CurrentDataFilters flows to RunReportApiCall
+            var settings = GetSettings(); // must be called directly here so CurrentDataFilters flows to RunReportApiCall
             reportSql = HttpUtility.HtmlDecode(reportSql);
             await ValidateAccess(userId, reportSql, adminMode: adminMode);
+            customHtml = !string.IsNullOrEmpty(customHtml) ? HttpUtility.UrlDecode(customHtml) : null;
+            // custom html with more rows than the screen shows: render every row on the print page, like the scheduled Word export
+            if (reportType == "Html" && !string.IsNullOrEmpty(printUrl))
+            {
+                try
+                {
+                    var allRowsHtml = await DotNetReportHelper.GetReportRenderedHtml(HttpUtility.UrlDecode(printUrl), reportId, reportSql, connectKey, HttpUtility.UrlDecode(reportName),
+                        settings.UserId, settings.ClientId, string.Join(",", settings.CurrentUserRole), JsonConvert.SerializeObject(settings.DataFilters), allExpanded, expandSqls,
+                        pivotColumn, pivotFunction, canUseAdminMode: settings.CanUseAdminMode);
+                    if (!string.IsNullOrWhiteSpace(allRowsHtml)) customHtml = allRowsHtml;
+                }
+                catch { /* keep the html from the screen */ }
+            }
             chartData = HttpUtility.UrlDecode(chartData);
             chartData = chartData?.Replace(" ", " +");
             DotNetReportHelper.defaultDateFormat = string.IsNullOrEmpty(defaultDateFormat) ? "United States" : defaultDateFormat;
@@ -2526,7 +2606,7 @@ namespace ReportBuilder.Web.Controllers
                 footerEveryPage: footerEveryPage,
                 currentUserName: currentUserName,
                 currentUserRoles: currentUserRoles,
-                customHtml: !string.IsNullOrEmpty(customHtml) ? HttpUtility.UrlDecode(customHtml) : null,
+                customHtml: customHtml,
                 headerStyle: string.IsNullOrEmpty(headerStyle) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<NestedBandStyle>(headerStyle),
                 hideReportName: hideReportName,
                 outerGroupLayout: outerGroupLayout, outerGroupPageBreak: outerGroupPageBreak,
@@ -2535,7 +2615,54 @@ namespace ReportBuilder.Web.Controllers
             Response.Headers.Add("content-disposition", "attachment; filename=" + reportName + ".docx");
             Response.ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             return File(word, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", reportName + ".docx");
-        }       
+        }
+
+        // Matrix exports: the browser sends the table as shown (or fully expanded); no query runs here
+        [HttpPost]
+        public async Task<IActionResult> DownloadMatrix(
+            [FromForm] string format,
+            [FromForm] string matrixModel,
+            [FromForm] string reportName,
+            [FromForm] string reportDescription = null,
+            [FromForm] bool hideReportName = false,
+            [FromForm] string filterDetailsText = null,
+            [FromForm] string pageSize = "",
+            [FromForm] string pageOrientation = "",
+            [FromForm] string headerHtml = null,
+            [FromForm] string footerHtml = null,
+            [FromForm] bool headerEveryPage = false,
+            [FromForm] bool footerEveryPage = false,
+            [FromForm] string currentUserName = null,
+            [FromForm] string currentUserRoles = null)
+        {
+            GetSettings();
+            var model = JsonConvert.DeserializeObject<MatrixExportModel>(matrixModel ?? "") ?? new MatrixExportModel();
+            reportName = string.IsNullOrWhiteSpace(reportName) ? "Matrix" : reportName;
+            headerHtml = DotNetReportHelper.SanitizeReportHtml(string.IsNullOrEmpty(headerHtml) ? null : HttpUtility.UrlDecode(headerHtml));
+            footerHtml = DotNetReportHelper.SanitizeReportHtml(string.IsNullOrEmpty(footerHtml) ? null : HttpUtility.UrlDecode(footerHtml));
+
+            switch ((format ?? "").ToLowerInvariant())
+            {
+                case "xlsx":
+                    return File(MatrixExporter.ToExcel(model, reportName, reportDescription, filterDetailsText, hideReportName), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", reportName + ".xlsx");
+                case "csv":
+                    return File(MatrixExporter.ToCsv(model), "text/csv", reportName + ".csv");
+                case "docx":
+                    var (wordOrientation, wordHtml) = MatrixExporter.ToWordHtml(model, pageSize, pageOrientation);
+                    var word = await DotNetReportHelper.GetWordFile(null, null, reportName, pageSize: pageSize, pageOrientation: wordOrientation, filterDetailsText: filterDetailsText,
+                        headerHtml: headerHtml, footerHtml: footerHtml, headerEveryPage: headerEveryPage, footerEveryPage: footerEveryPage,
+                        currentUserName: currentUserName, currentUserRoles: currentUserRoles,
+                        customHtml: wordHtml, hideReportName: hideReportName);
+                    return File(word, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", reportName + ".docx");
+                case "pdf":
+                    var html = MatrixExporter.ToPdfHtml(model, reportName, reportDescription, filterDetailsText, hideReportName,
+                        DotNetReportHelper.SubstituteHtmlPlaceholders(headerHtml, currentUserName, currentUserRoles, 1, 1, reportName: reportName),
+                        DotNetReportHelper.SubstituteHtmlPlaceholders(footerHtml, currentUserName, currentUserRoles, 1, 1, reportName: reportName));
+                    return File(await DotNetReportHelper.GetPdfFromHtml(html, pageSize, pageOrientation), "application/pdf", reportName + ".pdf");
+                default:
+                    return BadRequest("Unknown export format");
+            }
+        }
 
         [HttpPost]
         public async Task<IActionResult> DownloadCsv(
@@ -2596,6 +2723,7 @@ namespace ReportBuilder.Web.Controllers
             var reports = reportdata != null ? JsonConvert.DeserializeObject<List<ExportReportModel>>(reportdata) : null;
             foreach (var report in reports)
             {
+                if (!string.IsNullOrEmpty(report.matrixModel)) { pdfBytesList.Add(await MatrixDashboardFile(report, "pdf")); continue; }
                 var pdf = await DotNetReportHelper.GetPdfFile(report.printUrl, report.reportId, HttpUtility.HtmlDecode(report.reportSql), HttpUtility.UrlDecode(report.connectKey), HttpUtility.UrlDecode(report.reportName), settings.UserId,
                     settings.ClientId, string.Join(",", settings.CurrentUserRole), JsonConvert.SerializeObject(settings.DataFilters), report.expandAll, report.expandSqls, report.pivotColumn, report.pivotFunction,pageSize:report.pageSize,pageOrientation:report.pageOrientation,subTotalMode:report.includeSubTotal,includeColumnTotal:report.includeColumnTotal);
                 pdfBytesList.Add(pdf);
@@ -2615,6 +2743,7 @@ namespace ReportBuilder.Web.Controllers
 
             foreach (var report in reports)
             {
+                if (!string.IsNullOrEmpty(report.matrixModel)) { pdfBytesList.Add(await MatrixDashboardFile(report, "pdf")); continue; }
                 report.reportSql = HttpUtility.HtmlDecode(report.reportSql);
                 report.chartData = HttpUtility.UrlDecode(report.chartData)?.Replace(" ", " +");
                 await ValidateAccess(report.userId, report.reportSql);
@@ -2638,6 +2767,7 @@ namespace ReportBuilder.Web.Controllers
 
             foreach (var report in reports)
             {
+                if (!string.IsNullOrEmpty(report.matrixModel)) { excelbyteList.Add(await MatrixDashboardFile(report, "xlsx")); continue; }
                 report.reportSql = HttpUtility.HtmlDecode(report.reportSql);
                 report.chartData = HttpUtility.UrlDecode(report.chartData)?.Replace(" ", " +");
                 await ValidateAccess(report.userId, report.reportSql);
@@ -2664,6 +2794,7 @@ namespace ReportBuilder.Web.Controllers
 
             foreach (var report in ListofReports)
             {
+                if (!string.IsNullOrEmpty(report.matrixModel)) { wordbyteList.Add(await MatrixDashboardFile(report, "docx")); continue; }
                 report.reportSql = HttpUtility.HtmlDecode(report.reportSql);
                 report.chartData = HttpUtility.UrlDecode(report.chartData)?.Replace(" ", " +");
                 await ValidateAccess(report.userId, report.reportSql);
@@ -2676,6 +2807,25 @@ namespace ReportBuilder.Web.Controllers
             Response.Headers.Add("content-disposition", $"attachment; filename={fileName}.docx");
             Response.ContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             return File(combinedWord, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"{fileName}.docx");
+        }
+
+        // A matrix report in a dashboard export, rendered from the table the browser built
+        private async Task<byte[]> MatrixDashboardFile(ExportReportModel report, string format)
+        {
+            var model = JsonConvert.DeserializeObject<MatrixExportModel>(report.matrixModel) ?? new MatrixExportModel();
+            var name = HttpUtility.UrlDecode(report.reportName ?? "");
+            if (string.IsNullOrWhiteSpace(name)) name = "Matrix";
+            var description = HttpUtility.UrlDecode(report.reportDescription ?? "");
+            switch (format)
+            {
+                case "xlsx":
+                    return MatrixExporter.ToExcel(model, name, description, null, false);
+                case "docx":
+                    var (orientation, wordHtml) = MatrixExporter.ToWordHtml(model, report.pageSize, report.pageOrientation);
+                    return await DotNetReportHelper.GetWordFile(null, null, name, pageSize: report.pageSize, pageOrientation: orientation, customHtml: wordHtml);
+                default:
+                    return await DotNetReportHelper.GetPdfFromHtml(MatrixExporter.ToPdfHtml(model, name, description, null, false, null, null), report.pageSize, report.pageOrientation);
+            }
         }
 
     }
