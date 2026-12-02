@@ -398,6 +398,12 @@
                                     <label class="form-check-label">PDF Export without Chromium</label>
                                     <small class="text-muted d-block">Use alternate PDF export method that doesn’t rely on Chromium.</small>
                                 </div>
+                                <div class="mb-2 mt-1" data-bind="visible: !useAltPdf()">
+                                    <label class="form-label mb-1" for="altPdfRowLimit">Large Report PDF Row Limit
+                                        <i class="fa fa-info-circle text-muted ms-1" style="cursor: help;" title="Chromium renders the whole report as a web page before printing it, so large reports can time out or run out of memory. Reports with more rows than this use the PDF export without Chromium instead. Default 100, max 1000; higher limits are slower and use more memory."></i>
+                                    </label>
+                                    <input class="form-control form-control-sm" type="number" min="1" max="1000" id="altPdfRowLimit" data-bind="value: altPdfRowLimit" style="max-width: 120px;">
+                                </div>
                                 <div class="form-check">
                                     <input type="checkbox" class="form-check-input" data-bind="checked: dontXmlExport">
                                     <label class="form-check-label">Hide XML Export option</label>

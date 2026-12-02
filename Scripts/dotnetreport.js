@@ -604,13 +604,15 @@ function PdfPageViewModel(appSettings, downloadPdf, downloadPdfAlt) {
 		{ label: 'A1 (23.4 x 33.1 in)', value: 'A1', width: 594, height: 841, bgstyle: '#fff2cc;' },
 		{ label: 'A2 (16.5 x 23.4 in)', value: 'A2', width: 420, height: 594, bgstyle: '#d9ead3;' },
 		{ label: 'A3 (11.7 × 16.5 in)', value: 'A3', width: 297, height: 420, bgstyle: '#d0e0e3;' },
-		{ label: 'Tabloid (11 × 17 in)', value: 'Tabloid', width: 279, height: 432, bgstyle: '#ead1dc;' }
+		{ label: 'Tabloid (11 × 17 in)', value: 'Tabloid', width: 279, height: 432, bgstyle: '#ead1dc;' },
+		// no page size, the export widens the page to fit the columns
+		{ label: 'Auto (fit to report width)', value: '', bgstyle: '#f5f5f5;' }
 	]);
 	self.availablePageOrientation = ko.observableArray([
 		{ label: 'Portrait', value: 'PORTRAIT'},
 		{ label: 'Landscape', value: 'LANDSCAPE'}
 	]);
-	self.selectedPageSize = ko.observable("");
+	self.selectedPageSize = ko.observable("Letter");
 	self.selectedPageOrientation = ko.observable("PORTRAIT");
 	self.selectedPageLabel = ko.pureComputed(function () {
 		const page = self.availablePageSizes().find(p => p.value === self.selectedPageSize());
@@ -618,11 +620,11 @@ function PdfPageViewModel(appSettings, downloadPdf, downloadPdfAlt) {
 	});
 	self.selectedPageDimension = ko.pureComputed(function () {
 		const page = self.availablePageSizes().find(p => p.value === self.selectedPageSize());
-		return page ? `${page.width}mm x ${page.height}mm` : '';
+		return page && page.width ? `${page.width}mm x ${page.height}mm` : '';
 	});
 	self.selectedWidth = ko.pureComputed(function () {
 		const page = self.availablePageSizes().find(p => p.value === self.selectedPageSize());
-		if (!page) return '100px';
+		if (!page || !page.width) return '100px';
 		if (self.selectedPageOrientation() === "LANDSCAPE") {
 			return (page.height / 3) + 'px';
 		}
@@ -630,7 +632,7 @@ function PdfPageViewModel(appSettings, downloadPdf, downloadPdfAlt) {
 	});
 	self.selectedHeight = ko.pureComputed(function () {
 		const page = self.availablePageSizes().find(p => p.value === self.selectedPageSize());
-		if (!page) return '150px';
+		if (!page || !page.width) return '150px';
 
 		if (self.selectedPageOrientation() === "LANDSCAPE") {
 			return (page.width / 3) + 'px';
@@ -3528,6 +3530,7 @@ var reportViewModel = function (options) {
 		noDefaultFolder: false,
 		showEmptyFolders: false,
 		useAltPdf: ko.observable(false),
+		altPdfRowLimit: 100,
 		useAltPivot: false,
 		dontXmlExport: false,
 		dontWordExport: false,
@@ -14335,6 +14338,7 @@ var reportViewModel = function (options) {
 			self.appSettings.noDefaultFolder = x.noDefaultFolder;
 			self.appSettings.showEmptyFolders = x.showEmptyFolders;
 			self.appSettings.useAltPdf(x.useAltPdf);
+			self.appSettings.altPdfRowLimit = x.altPdfRowLimit;
 			self.appSettings.useAltPivot = x.useAltPivot === true;
 			self.appSettings.dontXmlExport = x.dontXmlExport;
 			self.appSettings.dontWordExport = x.dontWordExport;
@@ -14566,7 +14570,12 @@ var reportViewModel = function (options) {
 			currentUserName: self.currentUserName || self.currentUserId || '',
 			currentUserRoles: self.currentUserRole || '',
 			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States',
-			reportType: self.ReportType()
+			reportType: self.ReportType(),
+			outerGroupLayout: self.outerGroupLayout(),
+			outerGroupPageBreak: self.outerGroupPageBreak(),
+			outerGroupBandStyles: JSON.stringify(ko.toJS(self.outerGroupBandStyles())),
+			headerStyle: self.getWordTableStyleJson(),
+			groupHeadingStyle: JSON.stringify(ko.toJS(self.groupHeadingStyle))
 		};
 	}
 
@@ -14599,6 +14608,8 @@ var reportViewModel = function (options) {
 	};
 	self.downloadPdfAlt = function (pageSize, pageOrientation, expand) {
 		if (self.isMatrix()) return self.exportMatrix('pdf', expand === true, pageSize, pageOrientation);
+		// custom html always goes through Chromium, like matrix, without it it's only a table
+		if (self.ReportType() == 'Html') return self.downloadPdf(false, pageSize, pageOrientation);
 		var data = self.getExportJson(pageSize, pageOrientation, expand);
 		self.downloadExport("DownloadPdfAlt", data, 'pdf');
 	}
@@ -14608,7 +14619,9 @@ var reportViewModel = function (options) {
 
 	self.downloadPdf = function (debug, pageSize, pageOrientation) {
 		if (self.isMatrix()) return self.exportMatrix('pdf', false, pageSize, pageOrientation);
-		if (self.pager.totalRecords() > 100 && self.subReports().length == 0) {
+		// over this many rows the PDF skips Chromium, set in Setup and capped at 1000
+		var altPdfRowLimit = Math.min(1000, parseInt(self.appSettings && self.appSettings.altPdfRowLimit) || 100);
+		if (self.pager.totalRecords() > altPdfRowLimit && self.subReports().length == 0 && self.ReportType() != 'Html') {
 			self.downloadPdfAlt(pageSize, pageOrientation, self.allExpanded());
 			return;
 		}
@@ -14746,6 +14759,11 @@ var reportViewModel = function (options) {
 		data.outerGroupBandStyles = JSON.stringify(ko.toJS(self.outerGroupBandStyles()));
 		if (self.ReportType() == 'Html') {
 			data.customHtml = encodeURIComponent(self.getRenderedHtmlOutput() || '');
+			// the screen only has the current page, the server renders every row
+			if (self.pager.totalRecords() > self.pager.pageSize() || self.pager.currentPage() > 1) {
+				data.printUrl = options.printReportUrl;
+				data.reportId = self.ReportID();
+			}
 		}
 		self.downloadExport("DownloadWord", data, 'docx');
 	}

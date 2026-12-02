@@ -2205,7 +2205,12 @@ namespace ReportBuilder.Web.Controllers
            [FromForm] string filterDetailsText = null,
            [FromForm] string reportDescription = null,
            [FromForm] string defaultDateFormat = null,
-           [FromForm] string reportType = null)
+           [FromForm] string reportType = null,
+           [FromForm] string outerGroupLayout = null,
+           [FromForm] bool outerGroupPageBreak = false,
+           [FromForm] string outerGroupBandStyles = null,
+           [FromForm] string headerStyle = null,
+           [FromForm] string groupHeadingStyle = null)
         {
             GetSettings(); // must be called directly here so CurrentDataFilters flows to RunReportApiCall
             reportSql = HttpUtility.HtmlDecode(reportSql);
@@ -2217,7 +2222,11 @@ namespace ReportBuilder.Web.Controllers
             var columns = columnDetails == null ? new List<ReportHeaderColumn>() : JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(columnDetails));
             var onlyAndGroupInDetailColumns = string.IsNullOrEmpty(onlyAndGroupInColumnDetail) ? new List<ReportHeaderColumn>() : Newtonsoft.Json.JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(onlyAndGroupInColumnDetail));
 
-            var pdf = await DotNetReportHelper.GetPdfFileAlt(reportSql, connectKey, reportName, chartData, allExpanded, expandSqls, columns, includeSubtotal, pivot, pivotColumn, pivotFunction, pageSize, pageOrientation, subTotalPerGroup, HttpUtility.UrlDecode(filterDetailsText), HttpUtility.UrlDecode(reportDescription), onlyAndGroupInDetailColumns, reportType);
+            var pdf = await DotNetReportHelper.GetPdfFileAlt(reportSql, connectKey, reportName, chartData, allExpanded, expandSqls, columns, includeSubtotal, pivot, pivotColumn, pivotFunction, pageSize, pageOrientation, subTotalPerGroup, HttpUtility.UrlDecode(filterDetailsText), HttpUtility.UrlDecode(reportDescription), onlyAndGroupInDetailColumns, reportType,
+                outerGroupLayout: outerGroupLayout, outerGroupPageBreak: outerGroupPageBreak,
+                bandStyles: string.IsNullOrEmpty(outerGroupBandStyles) ? null : JsonConvert.DeserializeObject<List<NestedBandStyle>>(outerGroupBandStyles),
+                headerStyle: string.IsNullOrEmpty(headerStyle) ? null : JsonConvert.DeserializeObject<NestedBandStyle>(headerStyle),
+                groupHeadingStyle: string.IsNullOrEmpty(groupHeadingStyle) ? null : JsonConvert.DeserializeObject<NestedBandStyle>(groupHeadingStyle));
 
             return File(pdf, "application/pdf", reportName + ".pdf");
         }
@@ -2253,11 +2262,27 @@ namespace ReportBuilder.Web.Controllers
             [FromForm] string outerGroupLayout = null,
             [FromForm] bool outerGroupPageBreak = false,
             [FromForm] string outerGroupBandStyles = null,
-            [FromForm] bool subTotalPerGroup = false)
+            [FromForm] bool subTotalPerGroup = false,
+            [FromForm] string printUrl = null,
+            [FromForm] int reportId = 0,
+            [FromForm] string reportType = null)
         {
-            GetSettings(); // must be called directly here so CurrentDataFilters flows to RunReportApiCall
+            var settings = GetSettings(); // must be called directly here so CurrentDataFilters flows to RunReportApiCall
             reportSql = HttpUtility.HtmlDecode(reportSql);
             await ValidateAccess(userId, reportSql, adminMode: adminMode);
+            customHtml = !string.IsNullOrEmpty(customHtml) ? HttpUtility.UrlDecode(customHtml) : null;
+            // custom html with more rows than the screen shows: render every row on the print page, like the scheduled Word export
+            if (reportType == "Html" && !string.IsNullOrEmpty(printUrl))
+            {
+                try
+                {
+                    var allRowsHtml = await DotNetReportHelper.GetReportRenderedHtml(HttpUtility.UrlDecode(printUrl), reportId, reportSql, connectKey, HttpUtility.UrlDecode(reportName),
+                        settings.UserId, settings.ClientId, string.Join(",", settings.CurrentUserRole), JsonConvert.SerializeObject(settings.DataFilters), allExpanded, expandSqls,
+                        pivotColumn, pivotFunction, canUseAdminMode: settings.CanUseAdminMode);
+                    if (!string.IsNullOrWhiteSpace(allRowsHtml)) customHtml = allRowsHtml;
+                }
+                catch { /* keep the html from the screen */ }
+            }
             chartData = HttpUtility.UrlDecode(chartData);
             chartData = chartData?.Replace(" ", " +");
             DotNetReportHelper.defaultDateFormat = string.IsNullOrEmpty(defaultDateFormat) ? "United States" : defaultDateFormat;
@@ -2269,7 +2294,7 @@ namespace ReportBuilder.Web.Controllers
                 footerEveryPage: footerEveryPage,
                 currentUserName: currentUserName,
                 currentUserRoles: currentUserRoles,
-                customHtml: !string.IsNullOrEmpty(customHtml) ? HttpUtility.UrlDecode(customHtml) : null,
+                customHtml: customHtml,
                 headerStyle: string.IsNullOrEmpty(headerStyle) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<NestedBandStyle>(headerStyle),
                 hideReportName: hideReportName,
                 outerGroupLayout: outerGroupLayout, outerGroupPageBreak: outerGroupPageBreak,

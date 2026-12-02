@@ -4213,7 +4213,7 @@
                                            value: selectedPageSize">
                         </select>
                     </div>
-                    <div class="mb-3">
+                    <div class="mb-3" data-bind="visible: selectedPageSize() !== ''">
                         <label for="pageOrientationSelect" class="form-label fw-bold">Page Orientation:</label>
                         <select class="form-select" id="pageOrientationSelect"
                                 data-bind="options: availablePageOrientation,
@@ -4222,9 +4222,12 @@
                                            value: selectedPageOrientation">
                         </select>
                     </div>
-                    <div class="alert alert-info p-2 small mt-2">
+                    <div class="alert alert-info p-2 small mt-2" data-bind="visible: selectedPageSize() !== ''">
                         This PDF will be exported using the selected page size. Ensure your content fits well.
                         If the content width exceeds the selected size, it will default to Letter.
+                    </div>
+                    <div class="alert alert-info p-2 small mt-2" data-bind="visible: selectedPageSize() === ''">
+                        The page widens to fit all the columns, so wide reports aren't shrunk or cut off. Narrow reports print on Letter.
                     </div>
                 </div>
             </div>
@@ -4392,7 +4395,7 @@
                                            value: selectedPageSize">
                         </select>
                     </div>
-                    <div class="mb-3">
+                    <div class="mb-3" data-bind="visible: selectedPageSize() !== ''">
                         <label for="pageOrientationSelect" class="form-label fw-bold">Page Orientation:</label>
                         <select class="form-select" id="pageOrientationSelect"
                                 data-bind="options: availablePageOrientation,
@@ -4401,9 +4404,12 @@
                                            value: selectedPageOrientation">
                         </select>
                     </div>
-                    <div class="alert alert-info p-2 small mt-2">
+                    <div class="alert alert-info p-2 small mt-2" data-bind="visible: selectedPageSize() !== ''">
                         This PDF will be exported using the selected page size. Ensure your content fits well.
                         If the content width exceeds the selected size, it will default to Letter.
+                    </div>
+                    <div class="alert alert-info p-2 small mt-2" data-bind="visible: selectedPageSize() === ''">
+                        The page widens to fit all the columns, so wide reports aren't shrunk or cut off. Narrow reports print on Letter.
                     </div>
                 </div>
             </div>
