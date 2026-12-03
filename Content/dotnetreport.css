@@ -102,13 +102,16 @@ body {
 }
 
 @media (min-width: 768px) {
-    .row > .col-md-3:has(+ .col-md-1 > .hover-ellipsis) {
+    /* the header gets the same layout (empty .dr-name-gap cell) so the columns after it line up */
+    .row > .col-md-3:has(+ .col-md-1 > .hover-ellipsis),
+    .row > .col-md-3:has(+ .col-md-1.dr-name-gap) {
         flex: 0 1 auto;
         width: auto;
         max-width: calc(33.3333% - 2.5rem);
     }
 
-    .row > .col-md-3 + .col-md-1:has(> .hover-ellipsis) {
+    .row > .col-md-3 + .col-md-1:has(> .hover-ellipsis),
+    .row > .col-md-3 + .col-md-1.dr-name-gap {
         flex: 1 1 0;
         width: auto;
         min-width: 2.5rem;
@@ -830,7 +833,47 @@ select.is-invalid ~ span .select2-selection {
 
 /* Manage Access window: the window title already says Manage Access */
 .modal-dialog.manage-access-dialog {
-    max-width: 760px;
+    max-width: 600px;
+}
+/* Manage Access as a share dialog */
+.dr-share-avatar {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: #e9ecef;
+    color: #495057;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.dr-share-suggest {
+    z-index: 1060;
+    max-height: 260px;
+    overflow-y: auto;
+}
+.dr-share-list {
+    max-height: 280px;
+    overflow-y: auto;
+}
+.dr-share .dr-share-level-pick {
+    flex: 0 0 auto;
+    width: auto;
+}
+.dr-share .dr-share-level,
+.dr-share .dr-share-general {
+    width: auto;
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+}
+.dr-share .dr-share-general {
+    padding-left: 0;
+    font-weight: 600;
+}
+.dr-share .dr-share-level:hover,
+.dr-share .dr-share-general:hover {
+    background-color: #f1f3f4;
 }
 .manage-access-body .manage-access-heading {
     display: none;
@@ -1354,6 +1397,11 @@ tfoot tr.sub-total {
 
 .select2-container--open {
     z-index: 2000;
+}
+
+.select2-container--open:not(.select2) {
+    width: max-content !important;
+    max-width: min(500px, 90vw);
 }
 
 .bubble-badge {
@@ -2003,6 +2051,15 @@ tfoot tr.sub-total {
     max-height: calc(100vh - 200px);
     overflow-y: auto;
 }
+
+/* standard designer: the data card fills the left column and only the table list scrolls */
+.dr-designer-col { display: flex; flex-direction: column; }
+.dr-designer-col > .dr-standard-design { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#choose-data-card { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0; }
+#choose-data-card > .dr-choose-data-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#choose-data-card .dr-choose-data-body > .row { flex: 1 1 auto; min-height: 0; flex-direction: column; flex-wrap: nowrap; }
+#choose-data-card .dr-tree-col { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#choose-data-card .data-select-tree { flex: 1 1 auto; min-height: 8rem; max-height: none; }
 
 .compact-designer .data-select-tree {
     max-height: 250px;
@@ -2865,6 +2922,8 @@ th .dropdown > [data-bs-toggle="dropdown"].show { visibility: visible; }
 .dr-filter-pill-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 2px 0; }
 .dr-filter-andor { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #6c757d; cursor: pointer; padding: 0 4px; }
 .dr-filter-andor:hover { color: #0d6efd; }
+.dr-fly-andor { width: 28px; flex: 0 0 28px; text-align: right; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #6c757d; }
+.dr-fly-paren { font-size: 18px; line-height: 1; color: #6c757d; }
 .dr-filter-pill { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid #ced4da; border-radius: 999px; background: #f8f9fa; font-size: 12px; cursor: pointer; max-width: 100%; }
 .dr-filter-pill:hover { border-color: #0d6efd; background: #eef4ff; }
 .dr-filter-pill-field { font-weight: 600; }
@@ -2940,4 +2999,62 @@ th .dropdown > [data-bs-toggle="dropdown"].show { visibility: visible; }
 @container (max-width: 380px) {
     .dr-sched-row { grid-template-columns: 1fr; gap: .25rem; }
     .dr-sched-label { font-weight: 600; font-size: .8125rem; }
+}
+
+/* ── Matrix report ── */
+.dr-matrix-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+@media (max-width: 767px) { .dr-matrix-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dr-matrix-zone-box { border: 1px solid #dee2e6; border-radius: .375rem; background: #fff; display: flex; flex-direction: column; min-width: 0; }
+.dr-matrix-zone-title { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: #6c757d; padding: .35rem .5rem; border-bottom: 1px solid #eef0f2; }
+.dr-matrix-zone { list-style: none; margin: 0; padding: .35rem; min-height: 64px; flex: 1; }
+.dr-matrix-chip { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; padding: .25rem .4rem; margin-bottom: .25rem; border: 1px solid #d0d7de; border-radius: .3rem; background: #f6f8fa; font-size: .8125rem; cursor: move; }
+/* the label keeps room; the aggregate dropdown drops to its own line when the box is narrow */
+.dr-matrix-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 5rem; min-width: 5rem; }
+.dr-matrix-agg { width: auto; max-width: 100%; margin-left: auto; padding-top: 0; padding-bottom: 0; font-size: .75rem; cursor: pointer; }
+.dr-matrix-drop { height: 28px; border: 2px dashed #86b7fe; border-radius: .3rem; background: #e7f1ff; margin-bottom: .25rem; }
+.dr-matrix-scroll { overflow: auto; max-height: 70vh; }
+.dr-matrix-table { width: auto; min-width: 100%; margin-bottom: 0; font-size: .8125rem; }
+.dr-matrix-table th { background: #f6f8fa; white-space: nowrap; vertical-align: middle; }
+/* the whole header sticks, so several header rows stay stacked when scrolling */
+.dr-matrix-table thead { position: sticky; top: 0; z-index: 3; }
+.dr-matrix-table td { white-space: nowrap; }
+.dr-matrix-table .dr-matrix-rowhead { text-align: left; position: sticky; left: 0; background: #fff; z-index: 2; }
+.dr-matrix-table thead .dr-matrix-rowhead { background: #f6f8fa; z-index: 4; }
+.dr-matrix-value-head, .dr-matrix-sortable { cursor: pointer; user-select: none; }
+.dr-matrix-sortable .fa { font-size: .7rem; margin-left: .2rem; }
+.dr-matrix-chip-gear { font-size: .75rem; padding: 0 .15rem; }
+.dr-matrix-table .dr-matrix-total { background: #f1f4f8; font-weight: 600; }
+.dr-matrix-table tr.dr-matrix-subtotal td { font-weight: 600; background: #fafbfc; }
+.dr-matrix-table tr.dr-matrix-subtotal .dr-matrix-rowhead { background: #fafbfc; }
+.dr-matrix-table tr.dr-matrix-grand td { font-weight: 700; background: #eef2f7; border-top: 2px solid #adb5bd; }
+.dr-matrix-table tr.dr-matrix-grand .dr-matrix-rowhead { background: #eef2f7; }
+@media print { .dr-matrix-scroll { max-height: none; overflow: visible; } .dr-matrix-table thead, .dr-matrix-table .dr-matrix-rowhead { position: static; } .dr-matrix-sortable .fa, .dr-matrix-rowhead > a { display: none; } }
+body.dark-mode .dr-matrix-zone-box, body.dark-mode .dr-matrix-table .dr-matrix-rowhead { background: #1a1f2e; border-color: #2d3748; }
+body.dark-mode .dr-matrix-chip { background: #232a3b; border-color: #3a4458; color: #cdd6e0; }
+body.dark-mode .dr-matrix-table th, body.dark-mode .dr-matrix-table thead .dr-matrix-rowhead { background: #232a3b; color: #cdd6e0; }
+body.dark-mode .dr-matrix-table .dr-matrix-total, body.dark-mode .dr-matrix-table tr.dr-matrix-subtotal td, body.dark-mode .dr-matrix-table tr.dr-matrix-grand td { background: #20283a; color: #e2e8f0; }
+
+/* report type strip: same-size compact buttons; they wrap to a new line at the same size instead of stretching */
+.dr-visual-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.dr-visual-strip > .btn {
+    flex: 0 0 62px;
+    width: 62px;
+    padding: .25rem .15rem;
+    line-height: 1.1;
+    border-radius: .25rem !important;
+    margin-left: 0 !important;
+}
+.dr-visual-strip > .btn .fa-2x {
+    font-size: 1.3em;
+}
+.dr-visual-strip > .btn p {
+    margin: .2rem 0 0;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }

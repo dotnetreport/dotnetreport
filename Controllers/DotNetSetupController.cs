@@ -15,6 +15,7 @@ namespace ReportBuilder.Web.Controllers
             var api = new DotNetReportApiController();
             var settings = api.GetSettings();
             ViewBag.AllowAdminMode = settings.CanUseAdminMode;
+            ViewBag.ApiUrl = settings.ApiUrl;
             ViewBag.ShowUsersPage = CanOpenUsersPage(settings, api.GetUserPermissions(settings));
         }
 

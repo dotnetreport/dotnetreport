@@ -569,7 +569,7 @@ function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEma
 		else if (data.SelectedDates == lastDay) {
 			self.selectedDates([data.SelectedDates]);
 		} else {
-			self.selectedDates(_.map(data.SelectedDates.split(','), function (x) { return parseInt(x); }));
+			self.selectedDates(_.filter(_.map((data.SelectedDates || '').split(','), function (x) { return parseInt(x); }), function (x) { return !isNaN(x); }));
 		}
 		self.selectedHour(data.SelectedHour || '12');
 		self.selectedMinute(data.SelectedMinute || '00');
@@ -611,13 +611,15 @@ function PdfPageViewModel(appSettings, downloadPdf, downloadPdfAlt) {
 		{ label: 'A1 (23.4 x 33.1 in)', value: 'A1', width: 594, height: 841, bgstyle: '#fff2cc;' },
 		{ label: 'A2 (16.5 x 23.4 in)', value: 'A2', width: 420, height: 594, bgstyle: '#d9ead3;' },
 		{ label: 'A3 (11.7 × 16.5 in)', value: 'A3', width: 297, height: 420, bgstyle: '#d0e0e3;' },
-		{ label: 'Tabloid (11 × 17 in)', value: 'Tabloid', width: 279, height: 432, bgstyle: '#ead1dc;' }
+		{ label: 'Tabloid (11 × 17 in)', value: 'Tabloid', width: 279, height: 432, bgstyle: '#ead1dc;' },
+		// no page size, the export widens the page to fit the columns
+		{ label: 'Auto (fit to report width)', value: '', bgstyle: '#f5f5f5;' }
 	]);
 	self.availablePageOrientation = ko.observableArray([
 		{ label: 'Portrait', value: 'PORTRAIT'},
 		{ label: 'Landscape', value: 'LANDSCAPE'}
 	]);
-	self.selectedPageSize = ko.observable("");
+	self.selectedPageSize = ko.observable("Letter");
 	self.selectedPageOrientation = ko.observable("PORTRAIT");
 	self.selectedPageLabel = ko.pureComputed(function () {
 		const page = self.availablePageSizes().find(p => p.value === self.selectedPageSize());
@@ -625,11 +627,11 @@ function PdfPageViewModel(appSettings, downloadPdf, downloadPdfAlt) {
 	});
 	self.selectedPageDimension = ko.pureComputed(function () {
 		const page = self.availablePageSizes().find(p => p.value === self.selectedPageSize());
-		return page ? `${page.width}mm x ${page.height}mm` : '';
+		return page && page.width ? `${page.width}mm x ${page.height}mm` : '';
 	});
 	self.selectedWidth = ko.pureComputed(function () {
 		const page = self.availablePageSizes().find(p => p.value === self.selectedPageSize());
-		if (!page) return '100px';
+		if (!page || !page.width) return '100px';
 		if (self.selectedPageOrientation() === "LANDSCAPE") {
 			return (page.height / 3) + 'px';
 		}
@@ -637,7 +639,7 @@ function PdfPageViewModel(appSettings, downloadPdf, downloadPdfAlt) {
 	});
 	self.selectedHeight = ko.pureComputed(function () {
 		const page = self.availablePageSizes().find(p => p.value === self.selectedPageSize());
-		if (!page) return '150px';
+		if (!page || !page.width) return '150px';
 
 		if (self.selectedPageOrientation() === "LANDSCAPE") {
 			return (page.width / 3) + 'px';
@@ -865,6 +867,10 @@ function filterGroupViewModel(args) {
 	self.AndOr = ko.observable(args.AndOr || 'And');
 	self.Filters = ko.observableArray([]);
 	self.FilterGroups = ko.observableArray([]);
+
+	self.editFiltersOnReport = function () {
+		return !!(args.parent && ko.unwrap(args.parent.EditFiltersOnReport));
+	};
 
 	self.AddFilterGroup = function (e) {
 		var newGroup = new filterGroupViewModel({ parent: args.parent, AndOr: ko.unwrap(e.AndOr), options: args.options, isSchedule: args.isSchedule });
@@ -1872,6 +1878,7 @@ var reportViewModel = function (options) {
 	var self = this;
 
 	options = options || {};
+	self._chartUid = 'dr' + Math.random().toString(36).slice(2);
 	options.userSettings = options.userSettings || {};
 	options.userId = options.userSettings.currentUserId || "";
 	options.users = options.userSettings.users;
@@ -2057,6 +2064,85 @@ var reportViewModel = function (options) {
 			rowBackColor: self.rowBackColor(),
 			rowFontColor: self.rowFontColor()
 		}));
+	};
+	// Colors as drawn on screen (theme CSS included), for exports that rebuild the table on the server
+	self.getScreenTableStyle = function () {
+		var out = {};
+		try {
+			// the same id can be rendered more than once; use the visible copy
+			var body = _.find(document.querySelectorAll('[id="report-table-body' + self.ReportID() + '"]'), function (b) { return b.getClientRects().length > 0; });
+			var table = body ? body.closest('table') : null;
+			if (!table) return out;
+			var parse = function (c) {
+				var m = (c || '').match(/rgba?\(([^)]+)\)/);
+				if (!m) return null;
+				var p = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat);
+				return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+			};
+			var hex = function (c) {
+				return c ? '#' + [c.r, c.g, c.b].map(function (v) { return ('0' + Math.round(v).toString(16)).slice(-2); }).join('') : '';
+			};
+			// background plus bootstrap's inset box-shadow stripes, blended up to the first opaque ancestor
+			var bgOf = function (el) {
+				var layers = [];
+				for (var e = el; e && e.nodeType === 1; e = e.parentElement) {
+					var cs = getComputedStyle(e);
+					if (/inset/.test(cs.boxShadow)) layers.push(parse(cs.boxShadow));
+					var bg = parse(cs.backgroundColor);
+					layers.push(bg);
+					if (bg && bg.a >= 1) break;
+				}
+				var c = { r: 255, g: 255, b: 255, a: 1 };
+				for (var i = layers.length - 1; i >= 0; i--) {
+					var t = layers[i];
+					if (!t || !t.a) continue;
+					c = { r: t.r * t.a + c.r * (1 - t.a), g: t.g * t.a + c.g * (1 - t.a), b: t.b * t.a + c.b * (1 - t.a), a: 1 };
+				}
+				return hex(c);
+			};
+			var mode = function (list) {
+				var counts = _.countBy(_.compact(list));
+				return _.maxBy(_.keys(counts), function (k) { return counts[k]; }) || '';
+			};
+			var dataCells = function (tr) {
+				return _.filter(tr.children, function (td) { return !td.querySelector('.fa-plus, .fa-minus') && td.textContent.trim() !== ''; });
+			};
+			var ths = _.filter(table.querySelectorAll('thead tr:first-child > th'), function (th) { return th.textContent.trim() !== ''; });
+			if (ths.length) {
+				out.backColor = mode(_.map(ths, bgOf));
+				out.fontColor = mode(_.map(ths, function (th) { return hex(parse(getComputedStyle(th).color)); }));
+				out.bold = parseInt(getComputedStyle(ths[0]).fontWeight) >= 600;
+			}
+			var rows = _.filter(body.children, function (tr) { return tr.getClientRects().length > 0 && !tr.querySelector('td[colspan]') && dataCells(tr).length > 0; });
+			var rowStyle = function (tr) {
+				var cells = dataCells(tr);
+				return { back: mode(_.map(cells, bgOf)), font: mode(_.map(cells, function (td) { return hex(parse(getComputedStyle(td).color)); })) };
+			};
+			if (rows.length) {
+				var r0 = rowStyle(rows[0]);
+				out.rowBackColor = r0.back;
+				out.rowFontColor = r0.font;
+				if (rows.length > 1) {
+					var r1 = rowStyle(rows[1]);
+					out.altRowBackColor = r1.back;
+					out.altRowFontColor = r1.font;
+				}
+				var cell = dataCells(rows[0])[Math.min(1, dataCells(rows[0]).length - 1)];
+				var cs = getComputedStyle(cell);
+				if (parseFloat(cs.borderBottomWidth) > 0) out.gridColor = hex(parse(cs.borderBottomColor));
+				out.gridVertical = parseFloat(cs.borderLeftWidth) > 0 || parseFloat(cs.borderRightWidth) > 0;
+			}
+		} catch (e) { }
+		return out;
+	};
+	// table style for Word: the report's own settings, falling back to what the screen shows
+	self.getWordTableStyleJson = function () {
+		var style = JSON.parse(self.getTableStyleJson());
+		_.forEach(self.getScreenTableStyle(), function (v, k) {
+			if (k === 'bold' || k === 'gridVertical' || k === 'gridColor') style[k] = v;
+			else if (v && !style[k]) style[k] = v;
+		});
+		return JSON.stringify(style);
 	};
 	self.rowBorderCss = function () {
 		var width = self.rowBorder() === 'thick' ? '2px' : self.rowBorder() === 'thin' ? '1px' : '';
@@ -2301,6 +2387,30 @@ var reportViewModel = function (options) {
 	self.changePageSize = ko.observable(false);
 	self.noHeaderRow = ko.observable(false);
 	self.noDashboardBorders = ko.observable(false);
+	// dashboard widget frame: none (borderless), thin or thick, with an optional color; the fill is pageBackColor
+	self.widgetBorder = ko.observable('');
+	self.widgetBorderColor = ko.observable('');
+	_.forEach([self.noDashboardBorders, self.widgetBorder, self.widgetBorderColor], function (o) { o.subscribe(function () { self.markFormatDirty(); }); });
+	self.widgetBorderStyle = function () {
+		if (self.noDashboardBorders()) return 'none';
+		return self.widgetBorder() === 'thick' ? 'thick' : 'thin';
+	};
+	self.setWidgetBorder = function (style) {
+		self.noDashboardBorders(style === 'none');
+		self.widgetBorder(style === 'none' ? '' : style);
+	};
+	self.widgetBorderCss = function () {
+		if (self.noDashboardBorders()) return 'none';
+		var color = self.widgetBorderColor();
+		if (self.widgetBorder() === 'thick') return '2px solid ' + (color || '#6c757d');
+		return color ? '1px solid ' + color : '';
+	};
+	self.clearWidgetStyle = function () {
+		self.setWidgetBorder('thin');
+		self.widgetBorder('');
+		self.widgetBorderColor('');
+		self.pageBackColor('');
+	};
 	self.showPriorInKpi = ko.observable(false);
 	self.OnlyTop = ko.observable();
 	self.barChartHorizontal = ko.observable();
@@ -2731,7 +2841,7 @@ var reportViewModel = function (options) {
 			url: options.apiUrl,
 			data: {
 				method: "/ReportApi/UpdateSubReportOnly",
-				model: JSON.stringify({ reportId: reportId, isSubReportOnly: newVal }),
+				model: JSON.stringify({ reportId: reportId, isSubReportOnly: newVal, adminMode: self.adminMode() }),
 				userId: self.currentUserId || ''
 			}
 		}).done(function () {
@@ -3449,6 +3559,7 @@ var reportViewModel = function (options) {
 		noDefaultFolder: false,
 		showEmptyFolders: false,
 		useAltPdf: ko.observable(false),
+		altPdfRowLimit: 100,
 		useAltPivot: false,
 		dontXmlExport: false,
 		dontWordExport: false,
@@ -3605,6 +3716,13 @@ var reportViewModel = function (options) {
 			if (f.isFormulaField === true && f.formulaType === 'sql') {
 				entry.isCustomSqlField = true;
 			}
+			var label = f.fieldLabel ? ko.unwrap(f.fieldLabel) : '';
+			if (label) entry.label = label;
+			if (f.disabled && ko.unwrap(f.disabled)) entry.hidden = true;
+			if (f.hideInDetail && ko.unwrap(f.hideInDetail)) entry.hideInDetail = true;
+			if (f.dontSubTotal && ko.unwrap(f.dontSubTotal)) entry.dontSubTotal = true;
+			if (f.filterOnFly && ko.unwrap(f.filterOnFly)) entry.filterOnFly = true;
+			if (f.matrixRole && ko.unwrap(f.matrixRole)) entry.matrixRole = ko.unwrap(f.matrixRole);
 			fieldList.push(entry);
 		});
 
@@ -3629,11 +3747,25 @@ var reportViewModel = function (options) {
 			}
 		}
 
+		var sortList = [];
+		var sortField = _.find(fields, function (f) { return f.fieldId === self.SortByField(); });
+		if (sortField) sortList.push({ table: sortField.tableName, field: sortField.fieldName, descending: !!self.SortDesc() });
+		_.forEach(self.SortFields(), function (s) {
+			var sf = _.find(fields, function (f) { return f.fieldId === s.sortByFieldId(); });
+			if (sf) sortList.push({ table: sf.tableName, field: sf.fieldName, descending: !!s.sortDesc() });
+		});
+
 		return {
 			reportName: self.ReportName() || '',
 			reportType: self.ReportType() || 'List',
 			fields: fieldList,
-			filters: filterList
+			filters: filterList,
+			sortBy: sortList,
+			settings: {
+				includeSubTotals: !!self.IncludeSubTotal(),
+				showUniqueRecords: !!self.ShowUniqueRecords(),
+				onlyTop: self.OnlyTop ? self.OnlyTop() : null
+			}
 		};
 	};
 
@@ -3685,7 +3817,6 @@ var reportViewModel = function (options) {
 				if (typeof actions === 'string') {
 					try { actions = JSON.parse(actions); } catch (e) { console.error('AI: could not parse actions string:', e); }
 				}
-				console.log('AI actions received:', actions);
 				self.applyAiActions(actions);
 			}
 
@@ -3707,7 +3838,6 @@ var reportViewModel = function (options) {
 	self.applyAiActions = function (actions, runOpts) {
 		var applied = $.Deferred();
 		try {
-			console.log('AI: applying actions:', JSON.stringify(actions));
 
 			// Set report name/description
 			if (actions.reportName) self.ReportName(actions.reportName);
@@ -3725,6 +3855,23 @@ var reportViewModel = function (options) {
 				}
 			}
 
+			// A filter needs its field on the report, so filter-only fields are added as hidden columns
+			var aiNorm = function (s) { return (s || '').toLowerCase().replace(/[\s_]/g, ''); };
+			var aiHasField = function (table, field) {
+				var inActions = _.some(actions.fields || [], function (f) { return aiNorm(f.field) === aiNorm(field) && (!table || !f.table || aiNorm(f.table) === aiNorm(table)); });
+				var inReport = _.some(self.SelectedFields(), function (sf) { return aiNorm(sf.fieldName) === aiNorm(field) && (!table || aiNorm(sf.tableName) === aiNorm(table)); });
+				return inActions || inReport;
+			};
+			var aiType = actions.reportType || self.ReportType();
+			var aiGrouped = ['List', 'Treemap'].indexOf(aiType) < 0 && _.some((actions.fields || []).concat(_.map(self.SelectedFields(), function (sf) { return { aggregate: sf.selectedAggregate() }; })), function (f) {
+				return f.aggregate && ['None', 'Only in Detail', 'Group in Detail', 'Do Not Display'].indexOf(f.aggregate) < 0;
+			});
+			_.forEach(actions.filters || [], function (flt) {
+				if (!flt || !flt.field || flt.remove || aiHasField(flt.table, flt.field)) return;
+				actions.fields = (actions.fields || []).concat([{ table: flt.table, field: flt.field, aggregate: aiGrouped ? 'Max' : 'None', hidden: true, filterOnly: true }]);
+			});
+			hasNewFields = actions.fields && actions.fields.length > 0;
+
 			// ── Load fields from tables using existing UI functions ──
 			if (hasNewFields) {
 				// Group requested fields by table
@@ -3739,13 +3886,10 @@ var reportViewModel = function (options) {
 				var tableIndex = 0;
 
 				// Log available tables for debugging
-				console.log('AI: available tables:', _.map(self.Tables(), function (t) { return { name: t.tableName, display: t.displayName }; }));
-				console.log('AI: requested tables:', tableNames);
 
 				// Process tables sequentially (each loadTableFields is async)
 				var processNextTable = function () {
 					if (tableIndex >= tableNames.length) {
-						console.log('AI: all tables processed, SelectedFields count:', self.SelectedFields().length);
 						// All tables processed — now apply report type, filters, settings, and run
 						self._applyAiPostFields(actions, runOpts, applied);
 						return;
@@ -3771,13 +3915,11 @@ var reportViewModel = function (options) {
 						return;
 					}
 
-					console.log('AI: loading fields for table:', table.tableName, '(id:', table.tableId, ')');
 
 					// Load fields for this table (same as user clicking a table in the UI)
 					var loadPromise = self.loadTableFields(table);
 					if (loadPromise && loadPromise.done) {
 						loadPromise.done(function () {
-							console.log('AI: fields loaded for', table.tableName, '— available fields:', _.map(self.ChooseFields(), function (cf) { return cf.fieldName; }));
 
 							// Fields are now in self.ChooseFields() — find and select the ones AI wants
 							_.forEach(requestedFields, function (rf) {
@@ -3789,7 +3931,6 @@ var reportViewModel = function (options) {
 								});
 
 								if (chosenField) {
-									console.log('AI: matched field:', rf.field, '→', chosenField.fieldName, '(id:', chosenField.fieldId, ')');
 
 									// Check if already selected
 									var alreadySelected = _.find(self.SelectedFields(), function (sf) {
@@ -3806,6 +3947,9 @@ var reportViewModel = function (options) {
 										// Validate the aggregate is in the field's allowed options
 										var allowedAggs = (chosenField.fieldAggregate || []).concat(chosenField.fieldAggregateWithDrilldown || []);
 										var aggToSet = rf.aggregate;
+										if (rf.filterOnly && aggToSet !== 'None') {
+											aggToSet = _.find(['Max', 'Min', 'Count'], function (a) { return allowedAggs.indexOf(a) >= 0; }) || 'None';
+										}
 										if (aggToSet !== 'None' && allowedAggs.length > 0 && allowedAggs.indexOf(aggToSet) < 0) {
 											// Try case-insensitive match
 											var matched = _.find(allowedAggs, function (a) { return a.toLowerCase() === aggToSet.toLowerCase(); });
@@ -3813,13 +3957,20 @@ var reportViewModel = function (options) {
 											else console.warn('AI: aggregate "' + aggToSet + '" not in allowed options:', allowedAggs.join(', '));
 										}
 										chosenField.selectedAggregate(aggToSet);
-										console.log('AI: set aggregate on', chosenField.fieldName, '→', aggToSet);
 									}
 
 									// Set groupInGraph
 									if (rf.groupInGraph && chosenField.groupInGraph) {
 										chosenField.groupInGraph(true);
 									}
+
+									// Column options the AI can set
+									if (typeof rf.hidden === 'boolean' && chosenField.disabled) chosenField.disabled(rf.hidden);
+									if (typeof rf.hideInDetail === 'boolean' && chosenField.hideInDetail) chosenField.hideInDetail(rf.hideInDetail);
+									if (typeof rf.dontSubTotal === 'boolean' && chosenField.dontSubTotal) chosenField.dontSubTotal(rf.dontSubTotal);
+									if (typeof rf.filterOnFly === 'boolean' && chosenField.filterOnFly) chosenField.filterOnFly(rf.filterOnFly);
+									if (rf.totalRowAggregate && chosenField.totalRowAggregate) chosenField.totalRowAggregate(rf.totalRowAggregate);
+									if (typeof rf.matrixRole === 'string' && chosenField.matrixRole) chosenField.matrixRole(rf.matrixRole === 'none' ? '' : rf.matrixRole);
 
 									// Set custom label
 									if (rf.label && chosenField.fieldLabel) {
@@ -3873,9 +4024,11 @@ var reportViewModel = function (options) {
 	// ── Apply report type, filters, settings after fields are loaded ──
 	self._applyAiPostFields = function (actions, runOpts, applied) {
 		try {
-			// Set report type
+			// Set report type (matched to a known type, ignoring case)
 			if (actions.reportType) {
-				self.ReportType(actions.reportType);
+				var knownType = _.find(_.uniq(self.chartTypes.concat(_.map(self.moreChartTypes || [], 'id'))), function (t) { return t.toLowerCase() === String(actions.reportType).trim().toLowerCase(); });
+				if (knownType) { actions.reportType = knownType; self.ReportType(knownType); }
+				else console.warn('AI: unknown report type', actions.reportType);
 			}
 
 			// Apply HTML template for Html report type
@@ -3888,7 +4041,6 @@ var reportViewModel = function (options) {
 					if (self.reportHtml.editor) {
 						self.reportHtml.editor.summernote('code', htmlContent);
 					}
-					console.log('AI: set HTML template, length:', htmlContent.length);
 				}, 500);
 			}
 
@@ -3906,6 +4058,9 @@ var reportViewModel = function (options) {
 					});
 
 					if (matchedField) {
+						var existing = _.filter(fg.Filters(), function (x) { var xf = ko.unwrap(x.Field); return xf && xf.fieldId === matchedField.fieldId; });
+						_.forEach(existing, function (x) { fg.Filters.remove(x); });
+						if (f.remove === true) return;
 						fg.AddFilter({
 							FieldId: matchedField.fieldId,
 							Operator: f.operator || '=',
@@ -3914,7 +4069,8 @@ var reportViewModel = function (options) {
 							AndOr: 'AND'
 						});
 					} else {
-						console.warn('AI: filter field not found in selected fields:', f.field);
+						console.warn('AI: filter field not found:', f.field);
+						self.aiAssistantMessages.push({ role: 'assistant', content: "I couldn't find the field \"" + (f.table ? f.table + ' > ' : '') + f.field + "\" for that filter, so the filter wasn't added. Check the field name and try again." });
 					}
 				});
 			}
@@ -3959,7 +4115,6 @@ var reportViewModel = function (options) {
 			if (actions.customFields && actions.customFields.length > 0) {
 				_.forEach(actions.customFields, function (cf) {
 					try {
-						console.log('AI: creating custom SQL field:', cf.label, 'function:', cf.sqlFunction);
 
 						// Set up the formula state
 						self.formulaFieldLabel(cf.label || 'Custom');
@@ -3974,8 +4129,7 @@ var reportViewModel = function (options) {
 						// Set field reference if provided
 						if (cf.fieldRef) {
 							var parts = cf.fieldRef.split('>');
-							var fieldDisplayName = (parts.length > 1 ? parts[1] : parts[0]).trim();
-							sqlField.selectedField(fieldDisplayName);
+							sqlField.selectedField(parts.length > 1 ? parts[0].trim() + ' > ' + parts[1].trim() : parts[0].trim());
 							// Find the table ID for the field
 							if (parts.length > 1) {
 								var tblName = parts[0].trim().toLowerCase().replace(/[\s_]/g, '');
@@ -4006,21 +4160,18 @@ var reportViewModel = function (options) {
 
 						// Set else case
 						if (cf.elseCase) {
-							var elseEl = document.getElementById('condition-else');
-							if (elseEl) elseEl.textContent = cf.elseCase;
+							$('[id="condition-else"]').text(cf.elseCase);
 						}
 
 						// For "Other" (raw SQL), set the custom SQL directly
 						if (cf.sqlFunction === 'Other' && cf.customSQL) {
 							sqlField.customSQL(cf.customSQL);
 							sqlField.fieldSql(cf.customSQL);
-							var customSqlEl = document.getElementById('custom-sql');
-							if (customSqlEl) customSqlEl.textContent = cf.customSQL;
+							$('[id="custom-sql"]').text(cf.customSQL); // the editor can be on the page more than once
 						}
 
 						// Generate the SQL and create the field
 						var generatedSql = sqlField.generateSQL();
-						console.log('AI: generated SQL for custom field:', generatedSql);
 
 						// Create the field using existing formula field infrastructure
 						var field = self.getEmptyFormulaField();
@@ -4041,7 +4192,6 @@ var reportViewModel = function (options) {
 						}
 
 						self.SelectedFields.push(setupField);
-						console.log('AI: custom SQL field added:', cf.label);
 
 					} catch (cfError) {
 						console.error('AI: error creating custom field:', cf.label, cfError);
@@ -4055,15 +4205,39 @@ var reportViewModel = function (options) {
 			// Detect aggregate report
 			var hasAggregate = _.some(self.SelectedFields(), function (f) {
 				var agg = f.selectedAggregate ? ko.unwrap(f.selectedAggregate) : '';
-				return agg && agg !== 'None' && agg !== '' && agg !== 'Only in Detail' && agg !== 'Group in Detail';
+				var hidden = f.disabled ? ko.unwrap(f.disabled) : false;
+				return !hidden && agg && agg !== 'None' && agg !== '' && agg !== 'Only in Detail' && agg !== 'Group in Detail' && agg !== 'Do Not Display';
 			});
+			var aiSettings = actions.settings || {};
+			// grouped or aggregated fields don't work as a List
+			if (hasAggregate && self.ReportType() === 'List') self.ReportType('Summary');
 			if (hasAggregate && self.IsAggregateReport) {
 				self.IsAggregateReport(true);
-				if (self.IncludeSubTotal) self.IncludeSubTotal(true);
+				if (self.IncludeSubTotal) self.IncludeSubTotal(aiSettings.includeSubTotals !== false);
+			}
+			if (typeof aiSettings.showUniqueRecords === 'boolean' && self.ShowUniqueRecords) self.ShowUniqueRecords(aiSettings.showUniqueRecords);
+
+			// Sorting
+			if (actions.sortBy && actions.sortBy.length) {
+				var sortFields = _.compact(_.map(actions.sortBy, function (s) {
+					var sf = _.find(self.SelectedFields(), function (x) {
+						return (x.fieldName || '').toLowerCase().replace(/[\s_]/g, '') === (s.field || '').toLowerCase().replace(/[\s_]/g, '')
+							&& (!s.table || (x.tableName || '').toLowerCase().replace(/[\s_]/g, '') === (s.table || '').toLowerCase().replace(/[\s_]/g, ''));
+					});
+					return sf ? { id: sf.fieldId, desc: s.descending === true } : null;
+				}));
+				if (sortFields.length) {
+					self.SortByField(sortFields[0].id);
+					self.SortDesc(sortFields[0].desc);
+					self.SortFields([]);
+					_.forEach(sortFields.slice(1), function (s) { self.addSortField(s.id, s.desc); });
+				}
 			}
 
 			self.aiReportApplied(true);
-			if (runOpts && runOpts.noRun) {
+			// without Live Preview, running would save and close the designer; just configure
+			if ((runOpts && runOpts.noRun) || !self.activeDesign()) {
+				if (!(runOpts && runOpts.noRun)) toastr.success('AI has updated your report');
 				if (applied) applied.resolve();
 				return;
 			}
@@ -4267,6 +4441,11 @@ var reportViewModel = function (options) {
 			bestFor: 'Sales by product AND by month, region vs category matrix',
 			needs: '1 field set to "Group" (rows) + 1 field set to "Transpose" (columns)',
 			svg: _svgPivot },
+		{ category: 'Tables & KPI', id: 'Matrix', name: 'Matrix', icon: 'fa-th', desc: 'Rows x columns with totals, drag fields to rearrange', available: true,
+			detail: 'Cross-tab of row fields by column fields with aggregated values, subtotals and grand totals. Drag fields between Rows, Columns and Values, also while viewing the report.',
+			bestFor: 'Sales by region and month, counts by status and owner, any two-way breakdown',
+			needs: 'At least 1 field in Rows or Columns + 1 field in Values (Sum, Count, Avg, etc.)',
+			svg: _svgPivot },
 		{ category: 'Geographic', id: 'Map', name: 'Map', icon: 'fa-globe', desc: 'Plot data on a geographic map', available: true,
 			detail: 'Plots data points on an interactive map using latitude/longitude or region names. Supports choropleth coloring.',
 			bestFor: 'Store locations, sales by state/country, geographic distribution',
@@ -4346,7 +4525,7 @@ var reportViewModel = function (options) {
 		return cats;
 	});
 
-	var stripChartTypes = ['List', 'Summary', 'Bar', 'Pie', 'Line', 'Combo', 'Html', 'Map', 'Single'];
+	var stripChartTypes = ['List', 'Summary', 'Matrix', 'Bar', 'Pie', 'Line', 'Combo', 'Html', 'Map', 'Single'];
 	var shortChartNames = { 'HeatMap': 'Heat Map', 'Radar': 'Radar', 'Polar': 'Polar', 'Gauge-half': 'Half Gauge', 'Gauge-bar': 'Progress' };
 	self.extraChartType = ko.pureComputed(function () {
 		var type = self.ReportType();
@@ -4846,10 +5025,12 @@ var reportViewModel = function (options) {
 	};
 
 	self.pager.currentPage.subscribe(function () {
+		if (self.isMatrix()) return; // the matrix isn't paged
 		self.ExecuteReportQuery(self.currentSql(), self.currentConnectKey(), self.ReportSeries, true);
 	});
 
 	self.pager.pageSize.subscribe(function () {
+		if (self.isMatrix()) return;
 		self.ExecuteReportQuery(self.currentSql(), self.currentConnectKey(), self.ReportSeries, true);
 	});
 
@@ -5323,13 +5504,37 @@ var reportViewModel = function (options) {
 
 	self.setFlyFilters = function () {
 		var flyfilters = [];
-		_.forEach(self.FilterGroups(), function (e) {
-			_.forEach(e.Filters(), function (x) { if (x.Field()?.filterOnFly()) flyfilters.push(x); });
-		});
-		// ── NEW ──
+
+		// And/Or before each filter and brackets around groups, so the filter bar reads like the designer
+		var addFly = function (x, andOr) {
+			x.flyAndOr = x.flyAndOr || ko.observable('');
+			x.flyOpen = x.flyOpen || ko.observable('');
+			x.flyClose = x.flyClose || ko.observable('');
+			x.flyAndOr(flyfilters.length ? (andOr || 'And') : '');
+			x.flyOpen('');
+			x.flyClose('');
+			flyfilters.push(x);
+		};
+		var collect = function (groups, depth) {
+			_.forEach(groups, function (g) {
+				var start = flyfilters.length;
+				_.forEach(g.Filters(), function (x) {
+					// first filter shown from a group is joined by the group's And/Or
+					if (x.Field()?.filterOnFly()) addFly(x, ko.unwrap(depth > 0 && flyfilters.length == start ? g.AndOr : x.AndOr));
+				});
+				collect(g.FilterGroups(), depth + 1);
+				if (depth > 0 && flyfilters.length > start) {
+					flyfilters[start].flyOpen(flyfilters[start].flyOpen() + '(');
+					var last = flyfilters[flyfilters.length - 1];
+					last.flyClose(last.flyClose() + ')');
+				}
+			});
+		};
+		collect(self.FilterGroups(), 0);
+
 		if (self.useStoredProc()) {
 			_.forEach(self.Parameters(), function (p) {
-				if (p.filterOnFly && p.filterOnFly()) flyfilters.push(p);
+				if (p.filterOnFly && p.filterOnFly()) addFly(p, 'And');
 			});
 		}
 		self.FlyFilters(flyfilters);
@@ -6551,6 +6756,8 @@ var reportViewModel = function (options) {
 		self.changePageSize(false);
 		self.noHeaderRow(false);
 		self.noDashboardBorders(false);
+		self.widgetBorder('');
+		self.widgetBorderColor('');
 		self.showPriorInKpi(false);
 		self.OnlyTop(null);
 		self.lastPickedField(null);
@@ -7050,9 +7257,16 @@ var reportViewModel = function (options) {
 				break;
 		}
 
-		field.fieldAggregate = field.fieldAggregate.concat(response);
-		field.fieldAggregateWithDrilldown = field.fieldAggregateWithDrilldown.concat(response);
+		field.fieldAggregate = _.uniq(field.fieldAggregate.concat(response));
+		field.fieldAggregateWithDrilldown = _.uniq(field.fieldAggregateWithDrilldown.concat(response));
 	}
+
+	self.refreshFormulaAggregates = function (field) {
+		field.fieldAggregate = ['Group', 'Count'];
+		field.fieldAggregateWithDrilldown = field.fieldAggregate.concat('Only in Detail').concat('Group in Detail').concat('Pivot').concat('Max').concat('Csv');
+		self.additionalAggregateOptions(field, field.fieldFormat());
+		if (field.aggregateVersion) field.aggregateVersion(field.aggregateVersion() + 1);
+	};
 
 	self.getEmptyFormulaField = function () {
 		return {
@@ -7173,6 +7387,7 @@ var reportViewModel = function (options) {
 				}
 				field.fieldFormat(self.formulaDataFormat());
 				field.decimalPlaces(self.formulaDecimalPlaces());
+				self.refreshFormulaAggregates(field);
 				result.input = input;
 				field.fieldSettings = { functionConfig: result };
 				self.SelectedFields.valueHasMutated();
@@ -7305,6 +7520,7 @@ var reportViewModel = function (options) {
 			field.fieldFormat(_formatToSave);
 			_originalFieldFormat = "";
 			field.decimalPlaces(self.formulaDecimalPlaces());
+			self.refreshFormulaAggregates(field);
 			field.formulaType = self.formulaType();
 			var formulaItems = [];
 			_.forEach(self.formulaFields() || [], function (e) {
@@ -7434,10 +7650,601 @@ var reportViewModel = function (options) {
 		if (!Array.isArray(selectedFields) || selectedFields.length === 0) return false;
 		return selectedFields.every(field => field?.fieldId === 0 && field?.dynamicTableId != null);
 	};
-	self.chartTypes = ["List", "Summary", "Single", "Pivot", "Html"];
+	self.chartTypes = ["List", "Summary", "Single", "Pivot", "Html", "Matrix"];
 	self.isChart = ko.computed(function () {
 		return self.chartTypes.indexOf(self.ReportType()) < 0;
 	});
+
+	// ── Matrix report: fields dragged into Rows, Columns and Values; the server returns the row x column matrix ──
+	var matrixRollUpAggregates = ['Sum', 'Count', 'Max', 'Min'];
+	var isGroupAggregate = function (agg) { return !!agg && agg.indexOf('Group') === 0 && agg !== 'Group in Detail'; };
+	self.matrixRows = ko.observableArray([]);
+	self.matrixColumns = ko.observableArray([]);
+	self.matrixValues = ko.observableArray([]);
+	self.matrixAvailable = ko.observableArray([]);
+	self.matrixResult = ko.observable(null);
+	self.matrixMessage = ko.observable('');
+	self.matrixCollapsed = ko.observable({});
+	self.matrixSort = ko.observable(null);
+	self.showMatrixFields = ko.observable(false);
+	self.matrixReady = ko.observable(false);
+	self.matrixOptions = {
+		rowSubtotals: ko.observable(true),
+		columnSubtotals: ko.observable(true),
+		rowGrandTotal: ko.observable(true),
+		columnGrandTotal: ko.observable(true),
+		allowRearrange: ko.observable(true)
+	};
+	self._matrixSaved = null;
+
+	self.isMatrix = ko.pureComputed(function () { return self.ReportType() == 'Matrix'; });
+
+	self.matrixValueAggregates = function (field) {
+		var aggs = _.filter(field.fieldAggregate || [], function (a) {
+			return !isGroupAggregate(a) && ['Only in Detail', 'Do Not Display', 'Pivot', 'Csv', 'Outer Group'].indexOf(a) < 0;
+		});
+		// Min and Max work on text and dates too (first and last value)
+		return _.uniq(aggs.concat(['Min', 'Max']));
+	};
+	self.matrixGroupAggregates = function (field) {
+		var groups = _.filter(field.fieldAggregate || [], isGroupAggregate);
+		return groups.length ? groups : ['Group'];
+	};
+
+	// Group functions sent for a field; level = { rows, cols } runs a subtotal level with fewer group fields
+	self.matrixGroupFunc = function (field, level) {
+		if (!self.isMatrix()) return field.selectedAggregate();
+		var role = field.matrixRole ? field.matrixRole() : '';
+		if (!role) return 'Do Not Display';
+		if (level && role !== 'value') {
+			var zone = role === 'row' ? self.matrixRows() : self.matrixColumns();
+			var keep = role === 'row' ? level.rows : level.cols;
+			if (zone.indexOf(field) >= keep) return 'Do Not Display';
+		}
+		return field.selectedAggregate();
+	};
+
+	self.syncMatrixZones = function () {
+		var fields = _.uniq(self.SelectedFields());
+		var byRole = function (role) { return _.filter(fields, function (x) { return x.matrixRole && x.matrixRole() === role; }); };
+		self.matrixRows(byRole('row'));
+		self.matrixColumns(byRole('column'));
+		self.matrixValues(byRole('value'));
+		self.matrixAvailable(_.filter(fields, function (x) { return !x.matrixRole || !x.matrixRole(); }));
+	};
+
+	// First time a report becomes a Matrix: groups go to Rows (the second to Columns), aggregates to Values
+	self.autoAssignMatrix = function () {
+		var fields = self.SelectedFields();
+		if (_.some(fields, function (x) { return x.matrixRole && x.matrixRole(); })) return;
+		var groups = 0;
+		_.forEach(fields, function (x) {
+			var agg = x.selectedAggregate();
+			if (isGroupAggregate(agg)) { x.matrixRole(groups === 1 ? 'column' : 'row'); groups++; }
+			else if (agg && self.matrixValueAggregates(x).indexOf(agg) >= 0) x.matrixRole('value');
+			else x.matrixRole('');
+		});
+	};
+
+	// Query order is rows, then columns, then values; unplaced fields go last and are not queried
+	self.applyMatrixOrder = function () {
+		var ordered = _.uniq(self.matrixRows().concat(self.matrixColumns(), self.matrixValues(), self.matrixAvailable()));
+		var others = _.filter(self.SelectedFields(), function (x) { return ordered.indexOf(x) < 0; });
+		self.SelectedFields(ordered.concat(others));
+	};
+
+	self.matrixFieldMoved = function () {
+		var setRole = function (list, role) {
+			_.forEach(list, function (x) {
+				x.matrixRole(role);
+				var agg = x.selectedAggregate();
+				if ((role === 'row' || role === 'column') && !isGroupAggregate(agg)) x.selectedAggregate('Group');
+				if (role === 'value' && self.matrixValueAggregates(x).indexOf(agg) < 0) {
+					x.selectedAggregate(self.matrixValueAggregates(x).indexOf('Sum') >= 0 && ['Int', 'Money', 'Double', 'Decimal', 'Numeric', 'Integer'].indexOf(x.fieldType) >= 0 ? 'Sum' : 'Count');
+				}
+			});
+		};
+		setRole(self.matrixRows(), 'row');
+		setRole(self.matrixColumns(), 'column');
+		setRole(self.matrixValues(), 'value');
+		setRole(self.matrixAvailable(), '');
+		self.applyMatrixOrder();
+		self.matrixRefresh();
+	};
+
+	self.matrixUnplace = function (field) {
+		self.matrixRows.remove(field);
+		self.matrixColumns.remove(field);
+		self.matrixValues.remove(field);
+		if (self.matrixAvailable.indexOf(field) < 0) self.matrixAvailable.push(field);
+		self.matrixFieldMoved();
+	};
+
+	self.matrixRefresh = function () {
+		self.matrixSort(null);
+		if (!(self.ReportMode() == 'execute' || self.ReportMode() == 'dashboard' || self.ReportMode() == 'linked' || self.activeDesign())) return;
+		var keepSave = self.SaveReport();
+		self.SaveReport(false);
+		if (self.activeDesign()) self.activeDesignRunning = true;
+		var run = self.RunReport(false, true, self.ReportMode() == 'dashboard');
+		var restore = function () { self.SaveReport(keepSave); };
+		if (run && run.always) run.always(restore); else restore();
+	};
+
+	var matrixLayout = function () {
+		var layout = _.map(self.SelectedFields(), function (x) { return { field: x, role: x.matrixRole(), agg: x.selectedAggregate() }; });
+		layout.options = ko.toJS(self.matrixOptions);
+		return layout;
+	};
+	var matrixLayoutKey = function (layout) {
+		return JSON.stringify([_.map(layout, function (s) { return [s.role, s.agg]; }), layout.options]);
+	};
+	self.matrixLayoutChanged = ko.observable(false);
+	self.updateMatrixLayoutChanged = function () {
+		self.matrixLayoutChanged(!!self._matrixSaved && matrixLayoutKey(self._matrixSaved) !== matrixLayoutKey(matrixLayout()));
+	};
+	_.forEach(self.matrixOptions, function (o) { o.subscribe(function () { self.updateMatrixLayoutChanged(); }); });
+	// Each user can keep their own layout (stored per user like their filters); editors change the report's in the designer
+	self.usingUserLayout = ko.observable(false);
+	var matrixFieldKey = function (field, counts) {
+		if (!field._matrixKey) field._matrixKey = field.fieldId + '|' + (counts[field.fieldId] = (counts[field.fieldId] || 0) + 1);
+		return field._matrixKey;
+	};
+	var saveUserSettings = function (settings) {
+		return ajaxcall({
+			url: options.apiUrl.replace('CallReportApi', 'CallPostReportApi'),
+			type: 'POST',
+			data: JSON.stringify({
+				method: '/ReportApi/SaveReportUserSettings',
+				model: JSON.stringify({ reportId: self.ReportID(), settings: settings, adminMode: self.adminMode() })
+			})
+		});
+	};
+	self.applyUserMatrixLayout = function (userSettings) {
+		self.usingUserLayout(false);
+		var counts = {};
+		_.forEach(self.SelectedFields(), function (x) { delete x._matrixKey; matrixFieldKey(x, counts); });
+		var saved = null;
+		try { saved = userSettings ? JSON.parse(userSettings) : null; } catch (e) { saved = null; }
+		var m = saved && saved.matrix;
+		if (!m || !m.fields) return;
+		_.forEach(self.SelectedFields(), function (x) {
+			var s = m.fields[x._matrixKey];
+			if (!s) return;
+			x.matrixRole(s.role || '');
+			if (s.agg) x.selectedAggregate(s.agg);
+		});
+		_.forEach(m.options || {}, function (v, k) { if (self.matrixOptions[k] && k !== 'allowRearrange') self.matrixOptions[k](v); });
+		var order = m.order || [];
+		self.SelectedFields(_.sortBy(self.SelectedFields(), function (x) { var i = order.indexOf(x._matrixKey); return i < 0 ? 9999 : i; }));
+		self.syncMatrixZones();
+		self.usingUserLayout(true);
+	};
+	self.saveMyMatrixLayout = function () {
+		var counts = {}, fields = {};
+		_.forEach(self.SelectedFields(), function (x) { fields[matrixFieldKey(x, counts)] = { role: x.matrixRole(), agg: x.selectedAggregate() }; });
+		var settings = JSON.stringify({ matrix: { fields: fields, order: _.map(self.SelectedFields(), '_matrixKey'), options: ko.toJS(self.matrixOptions) } });
+		saveUserSettings(settings).done(function () {
+			self._matrixSaved = matrixLayout();
+			self.matrixLayoutChanged(false);
+			self.usingUserLayout(true);
+			toastr.success('Your layout is saved');
+		});
+	};
+	self.useReportMatrixLayout = function () {
+		saveUserSettings('').done(function () {
+			self._skipPopulateReportRun = true;
+			self.LoadReport(self.ReportID(), true, '').always(function () {
+				self._skipPopulateReportRun = false;
+			}).done(function () {
+				self.ExecuteReport();
+			});
+		});
+	};
+	self.resetMatrixLayout = function () {
+		if (!self._matrixSaved) return;
+		var order = _.map(self._matrixSaved, 'field');
+		_.forEach(self._matrixSaved, function (s) { s.field.matrixRole(s.role); s.field.selectedAggregate(s.agg); });
+		_.forEach(self._matrixSaved.options || {}, function (v, k) { if (self.matrixOptions[k]) self.matrixOptions[k](v); });
+		self.SelectedFields(order.concat(_.filter(self.SelectedFields(), function (x) { return order.indexOf(x) < 0; })));
+		self.syncMatrixZones();
+		self.matrixRefresh();
+	};
+
+	self.SelectedFields.subscribe(function () { if (self.isMatrix()) self.syncMatrixZones(); });
+	self.ReportType.subscribe(function (type) {
+		if (type !== 'Matrix') return;
+		self.autoAssignMatrix();
+		self.syncMatrixZones();
+		self.applyMatrixOrder();
+	});
+
+	self.ExecuteMatrixQuery = function (reportSql, connectKey) {
+		var rows = self.matrixRows().length, cols = self.matrixColumns().length;
+		var values = self.matrixValues();
+		self.ReportResult().HasError(false);
+		self.matrixMessage('');
+		self.matrixReady(false);
+		if (!values.length) {
+			self.matrixResult(null);
+			self.matrixMessage('Drag a field into Values to see the matrix.');
+			self.matrixReady(true);
+			return $.Deferred().resolve().promise();
+		}
+		var aggregates = _.map(values, function (x) { return x.selectedAggregate(); });
+		var needsLevels = _.some(aggregates, function (a) { return matrixRollUpAggregates.indexOf(a) < 0; });
+		var levels = [];
+		var levelCalls = [];
+		if (needsLevels) {
+			for (var r = 0; r <= rows; r++) {
+				for (var c = 0; c <= cols; c++) {
+					if (r === rows && c === cols) continue;
+					(function (level) {
+						levelCalls.push(ajaxcall({
+							url: options.runReportApiUrl,
+							type: "POST",
+							data: JSON.stringify({
+								method: "/ReportApi/RunReport",
+								SaveReport: false,
+								ReportJson: JSON.stringify(self.BuildReportData([], false, 0, level)),
+								adminMode: self.adminMode(),
+								applyClientInAdmin: self.appSettings.useClientIdInAdmin,
+								userIdForFilter: self.userIdForFilter,
+								SubTotalMode: false
+							}),
+							noBlocking: true
+						}).done(function (result) {
+							if (result.d) { result = result.d; }
+							if (result.result) { result = result.result; }
+							levels.push({ rows: level.rows, cols: level.cols, sql: result.sql });
+						}));
+					})({ rows: r, cols: c });
+				}
+			}
+		}
+		var noBlocking = self.ReportMode() == 'dashboard' || self.activeDesign() || self.ReportMode() == 'subreport';
+		return $.when.apply($, levelCalls).then(function () {
+			return ajaxcall({
+				url: (options.execReportUrl || '').replace(/RunReport(\?.*)?$/, 'RunMatrixReport$1'),
+				type: "POST",
+				data: JSON.stringify({
+					reportSql: reportSql,
+					connectKey: connectKey,
+					rowCount: rows,
+					colCount: cols,
+					valueAggregates: aggregates,
+					levels: levels,
+					adminmode: self.adminMode(),
+					userId: self.currentUserId || ''
+				}),
+				noBlocking: noBlocking
+			}).always(function () {
+				self.matrixReady(true);
+				self.activeDesignRunning = false;
+			}).done(function (result) {
+				if (result.d) { result = result.d; }
+				if (result.HasError) {
+					self.ReportResult().HasError(true);
+					self.ReportResult().Exception(result.Exception);
+					self.matrixResult(null);
+					return;
+				}
+				self.ReportResult().ReportSql(result.ReportSql);
+				self.matrixCollapsed({});
+				self.matrixMessage(result.Message || '');
+				self.matrixResult(result);
+				self.pager.pages(1);
+				self.pager.currentPage(1);
+				var countLeaves = function (n) { return !n ? 0 : (n.Children && n.Children.length ? _.sumBy(n.Children, countLeaves) : 1); };
+				self.pager.totalRecords(result.Rows && result.Rows.Children ? _.sumBy(result.Rows.Children, countLeaves) : 0);
+				if (!self._matrixSaved) self._matrixSaved = matrixLayout();
+				self.updateMatrixLayoutChanged();
+			});
+		});
+	};
+
+	self.formatMatrixValue = function (valueIndex, value) {
+		if (value === null || value === undefined) return '';
+		if (typeof value !== 'number') return value;
+		var field = self.matrixValues()[valueIndex];
+		var ff = field && field.fieldFormat ? field.fieldFormat() : '';
+		var dp = field && field.decimalPlaces ? field.decimalPlaces() : null;
+		var agg = field ? field.selectedAggregate() : '';
+		var text;
+		if (self.decimalFormatTypes.indexOf(ff) >= 0) text = self.formatNumber(value, dp);
+		else if (agg === 'Count' || agg === 'Count Distinct' || Number.isInteger(value)) text = value.toLocaleString();
+		else text = self.formatNumber(value, dp !== null && dp !== '' && dp !== undefined ? dp : 2);
+		if (ff === 'Percentage') text += '%';
+		if (ff === 'Currency') {
+			var symbol = field.currencyFormat ? field.currencyFormat() : '';
+			text = (['€', '£', '₹', 'Rs'].indexOf(symbol) >= 0 ? symbol : '$') + text;
+		}
+		return text;
+	};
+
+	// bumped when field options are saved, since fieldConditionVal is a plain array
+	self.matrixFormatVersion = ko.observable(0);
+	self.matrixConditionStyle = function (field, value) {
+		var conditions = field && field.fieldConditionVal && field.fieldConditionVal.length ? field.fieldConditionVal : [];
+		var s = {};
+		var isNum = value !== null && value !== undefined && value !== '' && !isNaN(value);
+		var num = isNum ? parseFloat(value) : null;
+		var text = value === null || value === undefined ? '' : String(value);
+		_.forEach(conditions, function (c) {
+			var a = parseFloat(c.value), b = parseFloat(c.value2), hit = false;
+			var list = typeof c.value === 'string' ? _.map(c.value.split(','), _.trim) : [String(c.value)];
+			switch (c.operator) {
+				case '=': hit = isNum && !isNaN(a) ? num === a : text == c.value; break;
+				case 'not equal': hit = isNum && !isNaN(a) ? num !== a : text != c.value; break;
+				case 'in': hit = list.indexOf(text) >= 0; break;
+				case 'not in': hit = list.indexOf(text) < 0; break;
+				case 'all': hit = true; break;
+				case 'like': hit = !isNum && text.indexOf(c.value) >= 0; break;
+				case 'not like': hit = !isNum && text.indexOf(c.value) < 0; break;
+				case 'is blank': hit = text === ''; break;
+				case 'is not blank': hit = text !== ''; break;
+				case '>': hit = isNum && num > a; break;
+				case '<': hit = isNum && num < a; break;
+				case '>=': hit = isNum && num >= a; break;
+				case '<=': hit = isNum && num <= a; break;
+				case 'between': hit = isNum && num >= a && num <= b; break;
+			}
+			if (hit) {
+				if (c.backColor) s.backgroundColor = c.backColor;
+				if (c.fontColor) s.color = c.fontColor;
+				if (c.fontBold) s.fontWeight = 'bold';
+			}
+		});
+		return s;
+	};
+
+	self.toggleMatrixRow = function (row) {
+		var collapsed = _.clone(self.matrixCollapsed());
+		if (collapsed[row.id]) delete collapsed[row.id]; else collapsed[row.id] = true;
+		self.matrixCollapsed(collapsed);
+	};
+	self.matrixExpandAll = function (expand) {
+		var collapsed = {};
+		var walk = function (node) {
+			if (node.Children && node.Children.length) {
+				if (!expand && node.Depth > 0) collapsed[node.Id] = true;
+				_.forEach(node.Children, walk);
+			}
+		};
+		var result = self.matrixResult();
+		if (result && !expand) walk(result.Rows);
+		self.matrixCollapsed(collapsed);
+	};
+	self.sortMatrixByLabel = function () {
+		var current = self.matrixSort();
+		self.matrixSort({ byLabel: true, desc: !!(current && current.byLabel && !current.desc) });
+	};
+	self.sortMatrixBy = function (header) {
+		if (!header.sortable) return;
+		var current = self.matrixSort();
+		var desc = current && current.colId === header.colId && current.valueIndex === header.valueIndex ? !current.desc : true;
+		self.matrixSort({ colId: header.colId, valueIndex: header.valueIndex, desc: desc });
+	};
+
+	// Header rows and body rows for the table
+	// expandAll: ignore collapsed rows (used by exports)
+	self.buildMatrixView = function (expandAll) {
+		var result = self.matrixResult();
+		if (!result || !result.Rows) return null;
+		var valueCount = Math.max(1, (result.ValueFields || []).length);
+		var colDepth = (result.ColumnFields || []).length;
+		var rowDepth = (result.RowFields || []).length;
+		var sort = self.matrixSort();
+		var collapsed = expandAll ? {} : self.matrixCollapsed();
+		var rowFields = self.matrixRows(), colFields = self.matrixColumns(), valueFields = self.matrixValues();
+		self.matrixFormatVersion();
+		var fieldLabel = function (field, fallback) { return field ? (field.fieldLabel() || field.fieldName) : (fallback || ''); };
+		// one value field: its name would repeat under every column, so the column headers carry the sort instead
+		var showValueRow = valueCount > 1 || colDepth === 0;
+
+		// Report Settings (header and row styles) first, then each field's own options on top
+		var tableHeader = (function () {
+			var h = self.headerStyle, s = {};
+			if (h.fontColor()) s.color = h.fontColor();
+			if (h.backColor()) s.backgroundColor = h.backColor();
+			if (h.bold()) s.fontWeight = 'bold';
+			if (h.align() && h.align() !== 'Auto') s.textAlign = h.align().toLowerCase();
+			if (self.headerBorderCss()) s.border = self.headerBorderCss();
+			return s;
+		})();
+		var rowBorder = self.rowBorderCss();
+		var rowAlign = self.rowAlign() && self.rowAlign() !== 'Auto' ? self.rowAlign().toLowerCase() : '';
+		var tableRow = function (rowIndex) {
+			var s = {};
+			if (rowIndex < 0) return s;
+			var alt = rowIndex % 2 === 1;
+			var back = (alt && self.altRowBackColor()) || self.rowBackColor();
+			var font = (alt && self.altRowFontColor()) || self.rowFontColor();
+			if (back) s.backgroundColor = back;
+			if (font) s.color = font;
+			if (rowAlign) s.textAlign = rowAlign;
+			if (rowBorder) s.border = rowBorder;
+			return s;
+		};
+		var styleOf = function (field, header, rowIndex) {
+			var s = header ? _.clone(tableHeader) : tableRow(rowIndex || 0);
+			if (!field) return s;
+			var color = header ? field.headerFontColor && field.headerFontColor() : field.fontColor && field.fontColor();
+			var back = header ? field.headerBackColor && field.headerBackColor() : field.backColor && field.backColor();
+			var bold = header ? field.headerFontBold && field.headerFontBold() : field.fontBold && field.fontBold();
+			if (color) s.color = color;
+			if (back) s.backgroundColor = back;
+			if (bold) s.fontWeight = 'bold';
+			var align = !header && field.fieldAlign ? field.fieldAlign() : '';
+			if (align && align !== 'Auto') s.textAlign = align.toLowerCase();
+			return s;
+		};
+		var sortIcon = function (colId, vi) {
+			return sort && !sort.byLabel && sort.colId === colId && sort.valueIndex === vi ? (sort.desc ? 'fa-sort-desc' : 'fa-sort-asc') : '';
+		};
+
+		// Display columns: data columns, each group followed by its total, then the grand total
+		var opts = ko.toJS(self.matrixOptions);
+		var showColTotal = function (node) { return node.Depth > 0 ? opts.columnSubtotals : opts.columnGrandTotal; };
+		var displayCols = [];
+		var walkCols = function (node) {
+			if (!node.Children || !node.Children.length) { displayCols.push({ node: node, isTotal: node.Depth < colDepth }); return; }
+			_.forEach(node.Children, walkCols);
+			if (showColTotal(node)) displayCols.push({ node: node, isTotal: true });
+		};
+		walkCols(result.Columns);
+
+		var countDisplay = function (node) {
+			if (!node.Children || !node.Children.length) return 1;
+			return _.sumBy(node.Children, countDisplay) + (showColTotal(node) ? 1 : 0);
+		};
+		var headerRows = [];
+		for (var i = 0; i < colDepth; i++) headerRows.push([]);
+		var headerCell = function (label, colspan, rowspan, isTotal, colId, depth) {
+			return {
+				label: label, colspan: colspan, rowspan: rowspan, isTotal: isTotal,
+				colId: colId, valueIndex: 0, sortable: true, sortIcon: sortIcon(colId, 0),
+				style: styleOf(colFields[depth - 1], true)
+			};
+		};
+		var emit = function (node) {
+			var d = node.Depth;
+			if (!node.Children || !node.Children.length) {
+				headerRows[d - 1].push(headerCell(node.Label, valueCount, 1, false, node.Id, d));
+				return;
+			}
+			var group = headerCell(node.Label, (countDisplay(node) - (showColTotal(node) ? 1 : 0)) * valueCount, 1, false, node.Id, d);
+			group.sortable = false;
+			group.sortIcon = '';
+			headerRows[d - 1].push(group);
+			_.forEach(node.Children, emit);
+			if (showColTotal(node)) headerRows[d - 1].push(headerCell(node.Label + ' Total', valueCount, colDepth - d + 1, true, node.Id, d));
+		};
+		if (colDepth > 0) {
+			_.forEach(result.Columns.Children, emit);
+			if (opts.columnGrandTotal) headerRows[0].push(_.assign(headerCell('Total', valueCount, colDepth, true, result.Columns.Id, 1), { isGrandTotal: true }));
+		}
+		// sorting from a column header is only offered when it maps to one value column
+		if (showValueRow) _.forEach(headerRows, function (row) { _.forEach(row, function (h) { h.sortable = false; h.sortIcon = ''; }); });
+
+		var valueHeaders = [];
+		if (showValueRow) {
+			_.forEach(displayCols, function (col) {
+				_.forEach(result.ValueFields.length ? result.ValueFields : [''], function (name, vi) {
+					valueHeaders.push({ label: fieldLabel(valueFields[vi], name), colId: col.node.Id, valueIndex: vi, isTotal: col.isTotal, sortable: true, sortIcon: sortIcon(col.node.Id, vi), style: styleOf(valueFields[vi], true) });
+				});
+			});
+		}
+
+		var cellValue = function (node, colId, vi) {
+			var cell = node.Cells ? node.Cells[colId] : null;
+			return cell ? cell[vi] : null;
+		};
+		var bodyRows = [];
+		var walkRows = function (node) {
+			var children = node.Children || [];
+			if (sort && children.length) {
+				children = _.sortBy(children.slice(), function (child) {
+					if (sort.byLabel) return (child.Label || '').toLowerCase();
+					var v = cellValue(child, sort.colId, sort.valueIndex);
+					return v === null || v === undefined ? (sort.desc ? -Infinity : Infinity) : v;
+				});
+				if (sort.desc) children.reverse();
+			}
+			_.forEach(children, function (child) {
+				var hasChildren = child.Children && child.Children.length > 0;
+				var rowIndex = bodyRows.length;
+				bodyRows.push({
+					id: child.Id,
+					label: child.Label,
+					depth: child.Depth,
+					hasChildren: hasChildren,
+					collapsed: !!collapsed[child.Id],
+					isSubtotal: hasChildren,
+					isGrandTotal: false,
+					labelStyle: styleOf(rowFields[child.Depth - 1], false, rowIndex),
+					cells: _.flatMap(displayCols, function (col) {
+						return _.map(_.range(valueCount), function (vi) {
+							var raw = cellValue(child, col.node.Id, vi);
+							var style = styleOf(valueFields[vi], false, rowIndex);
+							// rules apply to the data cells, not subtotals or totals
+							if (!hasChildren && !col.isTotal) _.assign(style, self.matrixConditionStyle(valueFields[vi], raw));
+							var hide = hasChildren && !opts.rowSubtotals;
+							return { text: hide ? '' : self.formatMatrixValue(vi, raw), value: hide ? null : raw, isTotal: col.isTotal, style: style };
+						});
+					})
+				});
+				if (hasChildren && !collapsed[child.Id]) walkRows(child);
+			});
+		};
+		walkRows(result.Rows);
+		if (opts.rowGrandTotal) bodyRows.push({
+			id: result.Rows.Id, label: 'Grand Total', depth: 0, hasChildren: false, collapsed: false, isSubtotal: false, isGrandTotal: true, labelStyle: {},
+			cells: _.flatMap(displayCols, function (col) {
+				return _.map(_.range(valueCount), function (vi) { var raw = cellValue(result.Rows, col.node.Id, vi); return { text: self.formatMatrixValue(vi, raw), value: raw, isTotal: true, style: styleOf(valueFields[vi], false, -1) }; });
+			})
+		});
+
+		return {
+			rowHeader: _.map(result.RowFields || [], function (name, i) { return fieldLabel(rowFields[i], name); }).join(' / '),
+			// with one value field there's no value header row, so its label goes in the corner
+			valueCaption: showValueRow ? '' : fieldLabel(valueFields[0], (result.ValueFields || [])[0]),
+			rowHeaderStyle: styleOf(rowFields[0], true),
+			rowHeaderSortIcon: sort && sort.byLabel ? (sort.desc ? 'fa-sort-desc' : 'fa-sort-asc') : '',
+			headerRows: headerRows,
+			valueHeaders: valueHeaders,
+			showValueRow: showValueRow,
+			headerRowCount: colDepth + (showValueRow ? 1 : 0),
+			bodyRows: bodyRows,
+			hasNestedRows: rowDepth > 1,
+			valueCount: valueCount,
+			rowFieldLabels: _.map(result.RowFields || [], function (name, i) { return fieldLabel(rowFields[i], name); })
+		};
+	};
+	self.matrixView = ko.pureComputed(function () { return self.buildMatrixView(false); });
+
+	// Excel number format matching formatMatrixValue
+	self.matrixExcelFormat = function (valueIndex) {
+		var field = self.matrixValues()[valueIndex];
+		if (!field) return '#,##0.##';
+		var ff = field.fieldFormat ? field.fieldFormat() : '';
+		var dp = field.decimalPlaces ? field.decimalPlaces() : null;
+		var agg = field.selectedAggregate();
+		var places = dp !== null && dp !== '' && dp !== undefined ? parseInt(dp) : (agg === 'Count' || agg === 'Count Distinct' ? 0 : 2);
+		var fmt = '#,##0' + (places > 0 ? '.' + '0'.repeat(places) : '');
+		if (ff === 'Percentage') fmt += '"%"';
+		if (ff === 'Currency') {
+			var symbol = field.currencyFormat ? field.currencyFormat() : '';
+			fmt = '"' + (['€', '£', '₹', 'Rs'].indexOf(symbol) >= 0 ? symbol : '$') + '"' + fmt;
+		}
+		return fmt;
+	};
+
+	// The table as plain data for the server to render as Excel, Word, PDF or CSV
+	self.getMatrixExportModel = function (expandAll) {
+		var view = self.buildMatrixView(expandAll);
+		if (!view) return null;
+		var cleanStyle = function (s) { return _.pick(s || {}, ['color', 'backgroundColor', 'fontWeight', 'textAlign']); };
+		return {
+			rowHeader: view.rowHeader,
+			valueCaption: view.valueCaption,
+			rowHeaderStyle: cleanStyle(view.rowHeaderStyle),
+			headerRows: _.map(view.headerRows, function (row) {
+				return _.map(row, function (h) { return { label: h.label, colspan: h.colspan, rowspan: h.rowspan, isTotal: h.isTotal, isGrandTotal: !!h.isGrandTotal, style: cleanStyle(h.style) }; });
+			}),
+			valueHeaders: view.showValueRow ? _.map(view.valueHeaders, function (h) { return { label: h.label, isTotal: h.isTotal, style: cleanStyle(h.style) }; }) : [],
+			rows: _.map(view.bodyRows, function (r) {
+				return {
+					label: r.label, depth: r.depth, isSubtotal: r.isSubtotal, isGrandTotal: r.isGrandTotal, labelStyle: cleanStyle(r.labelStyle),
+					cells: _.map(r.cells, function (c) { return { text: c.text, value: typeof c.value === 'number' ? c.value : null, isTotal: c.isTotal, style: cleanStyle(c.style) }; })
+				};
+			}),
+			valueCount: view.valueCount,
+			valueFormats: _.map(_.range(view.valueCount), self.matrixExcelFormat),
+			valueAggregates: _.map(_.range(view.valueCount), function (vi) { var f = self.matrixValues()[vi]; return f ? f.selectedAggregate() : ''; }),
+			rowFieldLabels: view.rowFieldLabels
+		};
+	};
 
 	self.isFieldValidForSubGroup = function (i, fieldType) {
 		if (i > 0) {
@@ -7453,7 +8260,7 @@ var reportViewModel = function (options) {
 	});
 
 	self.canDrilldown = ko.computed(function () {
-		return ["List", "Pivot", "Treemap"].indexOf(self.ReportType()) < 0 && !self.useStoredProc();
+		return ["List", "Pivot", "Treemap", "Matrix"].indexOf(self.ReportType()) < 0 && !self.useStoredProc();
 	});
 
 	self.useRenderTable = ko.computed(function () {
@@ -7768,7 +8575,7 @@ var reportViewModel = function (options) {
 
 		return groups;
 	};
-	self.BuildReportData = function (drilldown, isComparison, index) {
+	self.BuildReportData = function (drilldown, isComparison, index, matrixLevel) {
 		self.syncCustomHeaderFromEditor();
 		drilldown = _.compact(_.map(drilldown || [], function (x) {
 			if (x.isJsonColumn || x.isRuleSet || x.Column.FormatType == 'Csv' || x.Column.FormatType == 'Json' || x.Value.indexOf('/>') >= 0 || x.Column.SqlField == '__') return;
@@ -7810,6 +8617,8 @@ var reportViewModel = function (options) {
 				DefaultPageSize: self.DefaultPageSize() || 30,
 				noHeaderRow: self.noHeaderRow(),
 				noDashboardBorders: self.noDashboardBorders(),
+				widgetBorder: self.widgetBorder() || undefined,
+				widgetBorderColor: self.widgetBorderColor() || undefined,
 				showPriorInKpi: self.showPriorInKpi(),
 				PivotColumns: self.PivotColumns(),
 				PivotColumnsWidth: _.map(self.ReportColumns(), function (column) {
@@ -7838,6 +8647,7 @@ var reportViewModel = function (options) {
 				customJoinsBaseTableId: self.baseTableIdOverride(),
 				ShowFilterDetails: self.ShowFilterDetails(),
 				HideReportName: self.HideReportName(),
+				matrixOptions: self.isMatrix() ? ko.toJS(self.matrixOptions) : undefined,
 				dateSlicers: _.map(self.dateSlicerFilters(), function (f) { return { fieldId: f.Field().fieldId, options: f.slicerOptions() }; }),
 				ReportHeaderId: self.ReportHeaderId() || 0,
 				UseCustomReportHeader: self.UseCustomReportHeader(),
@@ -7866,7 +8676,7 @@ var reportViewModel = function (options) {
 				var effectiveDrillDataFormat = (x.fieldType == 'Date' || x.fieldType == 'DateTime') ? x.drillDataFormat() : '';
 				return {
 					FieldID: x.fieldId,
-					GroupFunc: x.selectedAggregate(),
+					GroupFunc: self.matrixGroupFunc(x, matrixLevel),
 					FilterOnFly: x.filterOnFly(),
 					Disabled: x.disabled(),
 					GroupInGraph: x.groupInGraph(),
@@ -7904,7 +8714,9 @@ var reportViewModel = function (options) {
 						groupSlicer: x.groupSlicer ? x.groupSlicer() : false,
 						groupSlicerOptions: x.groupSlicerOptions ? x.groupSlicerOptions() : [],
 						totalRowAggregate: x.totalRowAggregate(),
-						headerAlign: x.headerAlign ? x.headerAlign() : ''
+						headerAlign: x.headerAlign ? x.headerAlign() : '',
+						matrixRole: self.isMatrix() ? x.matrixRole() : undefined,
+						matrixAgg: self.isMatrix() ? x.selectedAggregate() : undefined
 					}),
 					DrillDataFormat: effectiveDrillDataFormat,
 					FieldAlign: x.fieldAlign(),
@@ -8007,7 +8819,7 @@ var reportViewModel = function (options) {
 
 	// Edit from the run view: the designer saves the report's filters, so show those, not the user's
 	self.editLoadedReport = function () {
-		if (!self.userIdForFilter || self.usingUserFilters() === false || !self.ReportID()) {
+		if (!self.userIdForFilter || (self.usingUserFilters() === false && !self.usingUserLayout()) || !self.ReportID()) {
 			self.SaveReport(true);
 			return true;
 		}
@@ -8148,6 +8960,7 @@ var reportViewModel = function (options) {
 				var i = 0;
 				var isComparison = false;
 				var isExecuteReportQuery = false;
+				var listReloaded = false;
 				var _result = null;
 				var isAutoRun = (self.activeDesign() && skipValidation) || dashboardRun;
 				var _saveReport = self.canSaveCurrentReport() && !isComparison && previewOnly !== true && (saveOnly || !isAutoRun) ? (saveOnly || self.SaveReport()) : false;
@@ -8268,6 +9081,9 @@ var reportViewModel = function (options) {
 						_resetSaving();
 						if (_saveReport) {
 							toastr.success((self.ReportName() || 'Report') + ' Saved');
+							// the list shows folder, name and access, so pick up what was just saved
+							self.LoadAllSavedReports(true);
+							listReloaded = true;
 							if (self.editingSubReportParentId() && self._userInitiatedSave) {
 								self._userInitiatedSave = false;
 								self._subReportReturnTimer = setTimeout(function () {
@@ -8326,7 +9142,7 @@ var reportViewModel = function (options) {
 							self.ReportMode('start');
 							return;
 						}
-						if (!self.activeDesign()) {
+						if (!self.activeDesign() && !listReloaded) {
 							self.LoadAllSavedReports(true);
 						}
 						if (options.samePageOnRun || dashboardRun || self.activeDesign()) {
@@ -8726,6 +9542,8 @@ var reportViewModel = function (options) {
 		}
 
 		function processRow(row, columns, subreportsRan, outerGroupIndicesToSuppress, outerGroupLevel) {
+			// Custom (html) tables stitch every row into the first one, so inline sub reports find their spot by row
+			var rowIndex = row.__rowIndex || 0;
 			let fullHtml = decodeHtmlEntities(self.reportHtml());
 			let header = "", body = fullHtml, footer = "";
 
@@ -8904,6 +9722,7 @@ var reportViewModel = function (options) {
 							_isInline: srIsInline,
 							_inlineFieldId: col.fieldId || 0,
 							_inlineReportId: linkItem.LinkedToReportId,
+							_inlineRowIndex: rowIndex,
 							_parentReportId: self.ReportID(),
 							_parentVM: self,
 							_isPlaceholder: true,
@@ -8979,6 +9798,7 @@ var reportViewModel = function (options) {
 							report._isInline = srIsInline;
 							report._inlineFieldId = col.fieldId || 0;
 							report._inlineReportId = linkItem.LinkedToReportId;
+							report._inlineRowIndex = rowIndex;
 
 							report.LoadReport(linkItem.LinkedToReportId, true, '', true, false);
 
@@ -9276,7 +10096,7 @@ var reportViewModel = function (options) {
 				renderedHtml = renderedHtml.replace(/<div[^>]*class="subreport-placeholder"[^>]*>[\s\S]*?\{\{subreport:([^}]+)\}\}[\s\S]*?<\/div>/g, function (match, name) {
 					var sr = findSubReport(name);
 					if (sr) {
-						return '<div class="subreport-inline-container" data-subreport-report-id="' + sr.reportId + '" data-subreport-field-id="' + (sr.fieldId || 0) + '"></div>';
+						return '<div class="subreport-inline-container" data-subreport-report-id="' + sr.reportId + '" data-subreport-field-id="' + (sr.fieldId || 0) + '" data-subreport-row="' + rowIndex + '"></div>';
 					}
 					return '';
 				});
@@ -9284,7 +10104,7 @@ var reportViewModel = function (options) {
 				renderedHtml = renderedHtml.replace(/\{\{subreport:([^}]+)\}\}/g, function (match, name) {
 					var sr = findSubReport(name);
 					if (sr) {
-						return '<div class="subreport-inline-container" data-subreport-report-id="' + sr.reportId + '" data-subreport-field-id="' + (sr.fieldId || 0) + '"></div>';
+						return '<div class="subreport-inline-container" data-subreport-report-id="' + sr.reportId + '" data-subreport-field-id="' + (sr.fieldId || 0) + '" data-subreport-row="' + rowIndex + '"></div>';
 					}
 					return '';
 				});
@@ -9324,22 +10144,26 @@ var reportViewModel = function (options) {
 				return applyCustomFormat(v, pattern);
 			}
 			const useCurrency = settings.numberFormat() === "currency";
+			let kpiCol = result.ReportData.Columns[0];
+			let dp = kpiCol && ko.unwrap(kpiCol.decimalPlaces);
+			dp = dp === null || dp === undefined || dp === '' || isNaN(dp) ? null : Math.max(0, Math.min(20, parseInt(dp)));
+			const fmt = function (n) { return dp === null ? n.toLocaleString() : n.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp }); };
 			if (settings.shortFormat() === "thousand") {
 				v = v / 1000;
-				return (useCurrency ? (symbol + " ") : "") + v.toLocaleString() + "K";
+				return (useCurrency ? (symbol + " ") : "") + fmt(v) + "K";
 			}
 			if (settings.shortFormat() === "million") {
 				v = v / 1000000;
-				return (useCurrency ? (symbol + " ") : "") + v.toLocaleString() + "M";
+				return (useCurrency ? (symbol + " ") : "") + fmt(v) + "M";
 			}
 			if (settings.shortFormat() === "billion") {
 				v = v / 1000000000;
-				return (useCurrency ? (symbol + " ") : "") + v.toLocaleString() + "B";
+				return (useCurrency ? (symbol + " ") : "") + fmt(v) + "B";
 			}
 			if (useCurrency) {
-				return symbol + " " + v.toLocaleString();
+				return symbol + " " + fmt(v);
 			}
-			return v.toLocaleString();
+			return fmt(v);
 		};
 
 		if (self.ReportType() == 'Single' && self.kpiSettings() && Object.keys(self.kpiSettings()).length > 0) {
@@ -9610,6 +10434,7 @@ var reportViewModel = function (options) {
 				lastOuterGroupValues = levelValues;
 			}
 			e.Items.__isFirstRow = idx === 0;
+			e.Items.__rowIndex = idx;
 			e.Items.__isLastRow = idx === result.ReportData.Rows.length - 1;
 			e.renderedHtml = processRow(e.Items, result.ReportData.Columns, subReportsRanUnsorted, outerGroupIndicesToSuppress, outerGroupLevel);
 		});
@@ -9853,6 +10678,14 @@ var reportViewModel = function (options) {
 					tableHead = modal.querySelector('[id="report-table-head' + self.ReportID() + '"]');
 				}
 			}
+			if (!tableBody || !tableHead) {
+				var ownTable = function (prefix) {
+					var els = document.querySelectorAll('[id="' + prefix + self.ReportID() + '"][data-table-uid="' + self._chartUid + '"]');
+					return _.find(els, function (el) { return !el.closest('.live-preview-area'); }) || els[0] || null;
+				};
+				if (!tableBody) tableBody = ownTable('report-table-body');
+				if (!tableHead) tableHead = ownTable('report-table-head');
+			}
 			if (!tableBody) tableBody = document.getElementById('report-table-body' + self.ReportID());
 			if (!tableHead) tableHead = document.getElementById('report-table-head' + self.ReportID());
 
@@ -10052,6 +10885,7 @@ var reportViewModel = function (options) {
 
 	self.ExecuteReportQuery = function (reportSql, connectKey, reportSeries, isPageSizeClick=false, previewOnly=false) {
 		if (!reportSql || !connectKey) return;
+		if (self.isMatrix()) return self.ExecuteMatrixQuery(reportSql, connectKey);
 		self.ChartData('');
 		var _prevReportData = self.ReportResult().ReportData();
 		if (_prevReportData) {
@@ -10842,7 +11676,13 @@ var reportViewModel = function (options) {
 			if (!chartDiv) return;
 		}
 		if (!chartDiv) {
-			chartDiv = _.find(document.querySelectorAll('[id="' + chartDivId + '"]'), function (el) { return !el.closest('[data-chart-scope]'); });
+			var ownDivs = _.filter(document.querySelectorAll('[data-chart-uid="' + self._chartUid + '"]'), function (el) { return !el.closest('[data-chart-scope]'); });
+			chartDiv = _.find(ownDivs, function (el) { return !el.closest('.live-preview-area'); }) || ownDivs[0] || null;
+		}
+		if (!chartDiv) {
+			var chartDivs = _.filter(document.querySelectorAll('[id="' + chartDivId + '"]'), function (el) { return !el.closest('[data-chart-scope]'); });
+			// the closed designer's live preview holds a copy of the chart area; draw into the one on the page
+			chartDiv = _.find(chartDivs, function (el) { return !el.closest('.live-preview-area'); }) || chartDivs[0];
 		}
 		if (!chartDiv || !reportData) return;
 		if (chartDiv._echart) {
@@ -11983,6 +12823,8 @@ var reportViewModel = function (options) {
 			});
 			var funnelTop = _.max(funnelData.map(function (d) { return d.value || 0; })) || 1;
 			var funnelShowPercent = self.funnelOptions.showPercent();
+			// stage values use the value field's format (currency, decimals...) like the other charts' axes
+			var funnelValue = function (v) { return yAxisFormatter ? yAxisFormatter(v) : Number(v || 0).toLocaleString(); };
 			option.series = [{
 				name: funnelValCol.column,
 				type: 'funnel',
@@ -12000,14 +12842,15 @@ var reportViewModel = function (options) {
 					textBorderColor: 'rgba(0, 0, 0, 0.35)',
 					textBorderWidth: 2,
 					fontFamily: chartOptions.fontFamily || undefined,
+					fontSize: Number(chartOptions.fontSize) || 12,
 					formatter: function (p) {
-						return p.name + ': ' + (funnelShowPercent ? Math.round((p.value || 0) / funnelTop * 100) + '%' : p.value);
+						return p.name + ': ' + (funnelShowPercent ? Math.round((p.value || 0) / funnelTop * 100) + '%' : funnelValue(p.value));
 					}
 				},
 				itemStyle: { borderColor: '#fff', borderWidth: 1 },
 				data: funnelData
 			}];
-			option.tooltip = { trigger: 'item', formatter: '{b}: {c}' };
+			option.tooltip = { trigger: 'item', formatter: function (p) { return p.name + ': ' + funnelValue(p.value); } };
 			// each stage is already labelled inside the funnel
 			option.legend = { show: false };
 			option.xAxis = null;
@@ -12235,7 +13078,9 @@ var reportViewModel = function (options) {
 		} else {
 			e.fieldAggregateWithDrilldown = e.fieldAggregate.concat('Only in Detail').concat('Group in Detail').concat('Pivot').concat('Max').concat('Csv');
 		}
-		e.selectedAggregate = ko.observable(e.aggregateFunction);
+		e.selectedAggregate = ko.observable(e.fieldSettings.matrixAgg || e.aggregateFunction);
+		e.aggregateVersion = ko.observable(0);
+		e.matrixRole = ko.observable(e.fieldSettings.matrixRole || '');
 		e.filterOnFly = ko.observable(e.filterOnFly);
 		e.disabled = ko.observable(e.disabled);
 		e.groupInGraph = ko.observable(e.groupInGraph);
@@ -12470,6 +13315,7 @@ var reportViewModel = function (options) {
 					operator: f.Operator()
 				});
 			});
+			if (self.matrixFormatVersion) self.matrixFormatVersion(self.matrixFormatVersion() + 1);
 
 			if (options.fieldOptionsModal) options.fieldOptionsModal.modal('hide');
 		}
@@ -12586,6 +13432,8 @@ var reportViewModel = function (options) {
 		self.DontExecuteOnRun(reportSettings.DontExecuteOnRun === true ? true : false);
 		self.ShowFilterDetails(reportSettings.ShowFilterDetails === true ? true : false);
 		self.HideReportName(reportSettings.HideReportName === true);
+		_.forEach(self.matrixOptions, function (o, k) { o(!reportSettings.matrixOptions || reportSettings.matrixOptions[k] !== false); });
+		self._matrixSaved = null;
 		self._dateSlicerConfig = reportSettings.dateSlicers || [];
 		self.barChartHorizontal(reportSettings.barChartHorizontal === true ? true : false);
 		self.barChartStacked(reportSettings.barChartStacked === true ? true : false);
@@ -12625,6 +13473,8 @@ var reportViewModel = function (options) {
 		self.setGroupHeadingStyle(reportSettings.outerGroupHeadingStyle);
 		self.noHeaderRow(reportSettings.noHeaderRow);
 		self.noDashboardBorders(reportSettings.noDashboardBorders);
+		self.widgetBorder(reportSettings.widgetBorder || '');
+		self.widgetBorderColor(reportSettings.widgetBorderColor || '');
 		self.showPriorInKpi(reportSettings.showPriorInKpi);
 		self.PivotColumns(reportSettings.PivotColumns || null);
 		self.PivotColumnsWidth(reportSettings.PivotColumnsWidth || null);
@@ -12832,6 +13682,7 @@ var reportViewModel = function (options) {
 		});
 
 		self.SelectedFields(report.SelectedFields);
+		self.applyUserMatrixLayout(report.UserSettings);
 		self.lastPickedField(null);
 	}
 
@@ -13577,6 +14428,7 @@ var reportViewModel = function (options) {
 			self.appSettings.noDefaultFolder = x.noDefaultFolder;
 			self.appSettings.showEmptyFolders = x.showEmptyFolders;
 			self.appSettings.useAltPdf(x.useAltPdf);
+			self.appSettings.altPdfRowLimit = x.altPdfRowLimit;
 			self.appSettings.useAltPivot = x.useAltPivot === true;
 			self.appSettings.dontXmlExport = x.dontXmlExport;
 			self.appSettings.dontWordExport = x.dontWordExport;
@@ -13737,7 +14589,10 @@ var reportViewModel = function (options) {
 			styles +
 			'<style>a[href]:after {content: none !important;} @media print { body * { visibility: visible !important; } }' +
 			' * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }' +
-			' .dr-title-hide, .chart-settings-btn, .dr-header-edit, .dr-band-edit, th .dropdown, .dropdown-menu, td > a > .fa-plus, td > a > .fa-minus { display: none !important; }</style>' +
+			' .dr-title-hide, .chart-settings-btn, .dr-header-edit, .dr-band-edit, th .dropdown, .dropdown-menu, td > a > .fa-plus, td > a > .fa-minus { display: none !important; }' +
+			// matrix: no field panel or sort/expand controls, and the whole table instead of the scroll box
+			' .dr-matrix-toolbar, .dr-matrix-panel, .dr-matrix-sortable .fa, .dr-matrix-rowhead > a { display: none !important; }' +
+			' .dr-matrix-scroll { max-height: none !important; overflow: visible !important; } .dr-matrix-table thead, .dr-matrix-table .dr-matrix-rowhead { position: static !important; }</style>' +
 			'</head><body>' +
 			reportCopy.outerHTML +
 			'</body></html>'
@@ -13808,11 +14663,46 @@ var reportViewModel = function (options) {
 			currentUserName: self.currentUserName || self.currentUserId || '',
 			currentUserRoles: self.currentUserRole || '',
 			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States',
-			reportType: self.ReportType()
+			reportType: self.ReportType(),
+			outerGroupLayout: self.outerGroupLayout(),
+			outerGroupPageBreak: self.outerGroupPageBreak(),
+			outerGroupBandStyles: JSON.stringify(ko.toJS(self.outerGroupBandStyles())),
+			headerStyle: self.getWordTableStyleJson(),
+			groupHeadingStyle: JSON.stringify(ko.toJS(self.groupHeadingStyle))
 		};
 	}
 
+	// Matrix exports: Standard keeps collapsed rows and sort, Expanded (expandAll) opens every level
+	self.exportMatrix = function (format, expandAll, pageSize, pageOrientation) {
+		var model = self.getMatrixExportModel(expandAll === true);
+		if (!model) { toastr.error('Run the report before exporting.'); return; }
+		var headerHtml = '';
+		if (!self.HideReportHeader()) {
+			if (self.UseCustomReportHeader()) headerHtml = self.customReportHeaderHtml() || '';
+			else if (self.useReportHeader() && self.headerDesigner) headerHtml = self.headerDesigner.headerHtml() || '';
+		}
+		var footerHtml = (!self.HideReportFooter() && self.useReportFooter() && self.footerDesigner) ? (self.footerDesigner.footerHtml() || '') : '';
+		self.downloadExport('DownloadMatrix', {
+			format: format,
+			matrixModel: JSON.stringify(model),
+			reportName: self.ReportName(),
+			reportDescription: typeof self.ReportDescription === 'function' ? (self.ReportDescription() || '') : '',
+			hideReportName: self.HideReportName(),
+			filterDetailsText: self.ShowFilterDetails() ? self.buildFilterDetailsPlainText(self.FilterGroups(), false) : '',
+			pageSize: pageSize || '',
+			pageOrientation: pageOrientation || '',
+			headerHtml: encodeURIComponent(headerHtml),
+			footerHtml: encodeURIComponent(footerHtml),
+			headerEveryPage: self.headerDesigner && self.headerDesigner.IncludeOnEveryPage ? self.headerDesigner.IncludeOnEveryPage() : false,
+			footerEveryPage: self.footerDesigner && self.footerDesigner.IncludeOnEveryPage ? self.footerDesigner.IncludeOnEveryPage() : false,
+			currentUserName: self.currentUserName || self.currentUserId || '',
+			currentUserRoles: self.currentUserRole || ''
+		}, format);
+	};
 	self.downloadPdfAlt = function (pageSize, pageOrientation, expand) {
+		if (self.isMatrix()) return self.exportMatrix('pdf', expand === true, pageSize, pageOrientation);
+		// custom html always goes through Chromium, like matrix, without it it's only a table
+		if (self.ReportType() == 'Html') return self.downloadPdf(false, pageSize, pageOrientation);
 		var data = self.getExportJson(pageSize, pageOrientation, expand);
 		self.downloadExport("DownloadPdfAlt", data, 'pdf');
 	}
@@ -13821,7 +14711,10 @@ var reportViewModel = function (options) {
 	}
 
 	self.downloadPdf = function (debug, pageSize, pageOrientation) {
-		if (self.pager.totalRecords() > 100 && self.subReports().length == 0) {
+		if (self.isMatrix()) return self.exportMatrix('pdf', false, pageSize, pageOrientation);
+		// over this many rows the PDF skips Chromium, set in Setup and capped at 1000
+		var altPdfRowLimit = Math.min(1000, parseInt(self.appSettings && self.appSettings.altPdfRowLimit) || 100);
+		if (self.pager.totalRecords() > altPdfRowLimit && self.subReports().length == 0 && self.ReportType() != 'Html') {
 			self.downloadPdfAlt(pageSize, pageOrientation, self.allExpanded());
 			return;
 		}
@@ -13857,6 +14750,8 @@ var reportViewModel = function (options) {
 	}
 	self.PdfPage = new PdfPageViewModel(self.appSettings, self.downloadPdf, self.downloadPdfAlt);
 	self.runExcelDownload = function (expand, hasSubreports) {
+		// matrix: always every level, Excel's own grouping does the collapsing
+		if (self.isMatrix()) return self.exportMatrix('xlsx', true);
 		var hasOnlyAndGroupInDetail = _.find(self.SelectedFields(), function (x) { return x.selectedAggregate() == 'Only in Detail' || x.selectedAggregate() == 'Group in Detail'}) != null;
 		var onlyAndGroupInDetailColumnDetails = _.filter(self.SelectedFields(), function (x) { return x.selectedAggregate() === 'Only in Detail' || x.selectedAggregate() == 'Group in Detail'; });
 		var reportData = self.BuildReportData();
@@ -13903,6 +14798,7 @@ var reportViewModel = function (options) {
 		self.runExcelDownload(false, true);
 	}
 	self.downloadCsv = function () {
+		if (self.isMatrix()) return self.exportMatrix('csv', true);
 		var data = self.getExportJson();
 		self.downloadExport("DownloadCsv", data, 'csv');
 	}
@@ -13948,14 +14844,20 @@ var reportViewModel = function (options) {
 	};
 
 	self.downloadWord = function (pageSize, pageOrientation) {
+		if (self.isMatrix()) return self.exportMatrix('docx', false, pageSize, pageOrientation);
 		var data = self.getExportJson(pageSize, pageOrientation);
-		data.headerStyle = self.getTableStyleJson();
+		data.headerStyle = self.getWordTableStyleJson();
 		data.hideReportName = self.HideReportName();
 		data.outerGroupLayout = self.outerGroupLayout();
 		data.outerGroupPageBreak = self.outerGroupPageBreak();
 		data.outerGroupBandStyles = JSON.stringify(ko.toJS(self.outerGroupBandStyles()));
 		if (self.ReportType() == 'Html') {
 			data.customHtml = encodeURIComponent(self.getRenderedHtmlOutput() || '');
+			// the screen only has the current page, the server renders every row
+			if (self.pager.totalRecords() > self.pager.pageSize() || self.pager.currentPage() > 1) {
+				data.printUrl = options.printReportUrl;
+				data.reportId = self.ReportID();
+			}
 		} else {
 			data.customHtml = '';
 		}
@@ -14158,13 +15060,13 @@ var sqlFieldModel = function (options) {
 			inputValue: encodeURIComponent(self.inputValue()),
 			fieldSql: encodeURIComponent(self.generateSQL()),
 			customSQL: encodeURIComponent(self.customSQL()),
-			conditions: (self.conditions() || []).map(c => {
-				c.field = encodeURIComponent(c.field);
-				c.value = encodeURIComponent(c.value);
-				c.result = encodeURIComponent(c.result);
-				c.conditionDisplay = encodeURIComponent(c.conditionDisplay);
-				return c;
-			}),
+			conditions: (self.conditions() || []).map(c => ({
+				...c,
+				field: encodeURIComponent(c.field),
+				value: encodeURIComponent(c.value),
+				result: encodeURIComponent(c.result),
+				conditionDisplay: encodeURIComponent(c.conditionDisplay)
+			})),
 			elseCase: encodeURIComponent($(self.getActiveSelector() + '[id="condition-else"]').text())
 		};
 	}
@@ -14176,15 +15078,16 @@ var sqlFieldModel = function (options) {
 		self.inputValue(decodeURIComponent(x.inputValue));
 		self.fieldSql(decodeURIComponent(x.fieldSql));
 		self.customSQL(decodeURIComponent(x.customSQL));
-		self.conditions((x.conditions ||[]).map(c => {
-			c.field = decodeURIComponent(c.field);
-			c.value = decodeURIComponent(c.value);
-			c.result = decodeURIComponent(c.result);
-			c.conditionDisplay = decodeURIComponent(c.conditionDisplay);
-			return c;
-		}));
+		self.conditions((x.conditions || []).map(c => ({
+			...c,
+			field: decodeURIComponent(c.field),
+			value: decodeURIComponent(c.value),
+			result: decodeURIComponent(c.result),
+			conditionDisplay: decodeURIComponent(c.conditionDisplay)
+		})));
 		$('[id="condition-else"]').text(decodeURIComponent(x.elseCase));
-		$('[id="custom-sql"]').text(self.fieldSql());
+		// fields saved by the AI before this fix have an empty fieldSql but keep customSQL
+		$('[id="custom-sql"]').text(self.fieldSql() || (self.selectedSqlFunction() == 'Other' ? self.customSQL() : ''));
 	}
 
 	self.clear = function () {
@@ -14643,7 +15546,10 @@ var dashboardViewModel = function (options) {
 							y: r.Y,
 							width: r.Width,
 							height: r.Height,
-							text: widget.text || ''
+							text: widget.text || '',
+							backColor: widget.backColor,
+							border: widget.border,
+							borderColor: widget.borderColor
 						},true);
 					}
 				}
@@ -14969,8 +15875,9 @@ var dashboardViewModel = function (options) {
 
 			// Save the schedule
 			ajaxcall({
-				url: options.apiUrl,
-				data: {
+				url: options.apiUrl.replace('CallReportApi', 'CallPostReportApi'),
+				type: 'POST',
+				data: JSON.stringify({
 					method: "/ReportApi/SaveDashboardSchedule",
 					model: JSON.stringify({
 						adminMode: self.adminMode(),
@@ -14978,7 +15885,7 @@ var dashboardViewModel = function (options) {
 						scheduleData: JSON.stringify(scheduleData)
 					}),
 					userId: self.currentUserId || ''
-				}
+				})
 			}).done(function (result) {
 				toastr.success('Schedule saved successfully');
 				$('#modal-schedule-dashboard').modal('hide');
@@ -15064,12 +15971,13 @@ var dashboardViewModel = function (options) {
 		};
 
 		ajaxcall({
-			url: options.apiUrl,
-			data: {
+			url: options.apiUrl.replace('CallReportApi', 'CallPostReportApi'),
+			type: 'POST',
+			data: JSON.stringify({
 				method: "/ReportApi/SaveDashboard",
 				model: JSON.stringify(model),
 				userId: self.currentUserId || ''
-			}
+			})
 		}).done(function (result) {
 			if (result.d) { result = result.d; }
 			if (result.Result) { result = result.Result; }
@@ -15881,7 +16789,10 @@ var dashboardViewModel = function (options) {
 		if (text) {
 			settings.Widget = {
 				type: 'text',
-				text: ko.unwrap(text.text)
+				text: ko.unwrap(text.text),
+				backColor: ko.unwrap(text.backColor) || undefined,
+				border: ko.unwrap(text.border) || undefined,
+				borderColor: ko.unwrap(text.borderColor) || undefined
 			};
 			return settings;
 		}
@@ -16007,6 +16918,13 @@ var dashboardViewModel = function (options) {
 		const widget = {
 			id: data.id || WidgetUniqueId('text'),
 			text: ko.observable(data.text || encodeURIComponent('<p>Enter text...</p>')),
+			backColor: ko.observable(data.backColor || ''),
+			border: ko.observable(data.border || 'none'),
+			borderColor: ko.observable(data.borderColor || ''),
+			borderCss: function () {
+				var width = this.border() === 'thick' ? '2px' : this.border() === 'thin' ? '1px' : '';
+				return width ? width + ' solid ' + (this.borderColor() || '#6c757d') : '';
+			},
 			x: data.x || 0,
 			y: data.y || 0,
 			width: data.width || 4,
@@ -16050,12 +16968,20 @@ var dashboardViewModel = function (options) {
 		return items;
 	});
 	self.currentTextWidget = ko.observable(null);
+	// fill and border chosen in the text dialog, applied on Save
+	self.textStyle = { backColor: ko.observable(''), border: ko.observable('none'), borderColor: ko.observable('') };
+	var setTextStyle = function (item) {
+		self.textStyle.backColor(item ? item.backColor() : '');
+		self.textStyle.border(item ? item.border() : 'none');
+		self.textStyle.borderColor(item ? item.borderColor() : '');
+	};
 	self.textModalMode = ko.observable('add'); // add | edit
 	self.textModalTitle = ko.observable('Add Text');
 	self.openAddTextModal = function () {
 		self.textModalMode('add');
 		self.textModalTitle('Add Text');
 		self.currentTextWidget(null);
+		setTextStyle(null);
 		$('#textEditor').summernote({
 			height: 200
 		});
@@ -16067,6 +16993,7 @@ var dashboardViewModel = function (options) {
 		self.textModalMode('edit');
 		self.textModalTitle('Edit Text');
 		self.currentTextWidget(item);
+		setTextStyle(item);
 		$('#textEditor').summernote({
 			height: 200
 		});
@@ -16081,18 +17008,27 @@ var dashboardViewModel = function (options) {
 			return;
 		}
 		const encoded = encodeURIComponent(html);
+		var style = { backColor: self.textStyle.backColor(), border: self.textStyle.border(), borderColor: self.textStyle.borderColor() };
 		if (self.textModalMode() === 'add') {
-			self.addTextWidget({
-				text: encoded
-			});
+			self.addTextWidget(_.assign({ text: encoded }, style));
 		}
 		if (self.textModalMode() === 'edit' && self.currentTextWidget()) {
-			self.currentTextWidget().text(encoded);
-			self.onWidgetChange(self.currentTextWidget());
+			var current = self.currentTextWidget();
+			current.text(encoded);
+			current.backColor(style.backColor);
+			current.border(style.border);
+			current.borderColor(style.borderColor);
+			self.onWidgetChange(current);
 		}
 		$('#textWidgetModal').modal('hide');
 	};
 
+	// matrix reports go as the table built on screen; Excel always gets every level with +/- grouping
+	var dashboardMatrixModel = function (report, expandAll) {
+		if (!report.isMatrix || !report.isMatrix()) return null;
+		var model = report.getMatrixExportModel(expandAll);
+		return model ? JSON.stringify(model) : null;
+	};
 	self.ExportAllPdfReportsWithPageOption = function () {
 		if (self.dashboard.PdfPage) {
 			self.dashboard.PdfPage.download = function () {
@@ -16127,6 +17063,8 @@ var dashboardViewModel = function (options) {
 				pageOrientation: pageOrientation,
 				includeSubTotal: report.IncludeSubTotal(),
 				includeColumnTotal: report.IncludeColumnTotal(),
+				reportDescription: typeof report.ReportDescription === 'function' ? (report.ReportDescription() || '') : '',
+				matrixModel: dashboardMatrixModel(report, false)
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
@@ -16173,7 +17111,8 @@ var dashboardViewModel = function (options) {
 				pivotFunction: pivotData.pivotFunction,
 				pageSize: pageSize,
 				pageOrientation: pageOrientation,
-				reportType: report.ReportType()
+				reportType: report.ReportType(),
+				matrixModel: dashboardMatrixModel(report, false)
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
@@ -16195,7 +17134,7 @@ var dashboardViewModel = function (options) {
 	}
 	self.ExportAllExpendedPdfAltReports = function (pageSize, pageOrientation) {
 		const reports = self.reports();
-		var expandedReport = _.filter(self.reports(), function (x) { return x.canDrilldown() == true });
+		var expandedReport = _.filter(self.reports(), function (x) { return x.canDrilldown() == true || x.isMatrix() });
 		const allreports = [];
 		_.forEach(expandedReport, function (report) {
 			const reportData = report.BuildReportData();
@@ -16221,7 +17160,8 @@ var dashboardViewModel = function (options) {
 				pivotFunction: pivotData.pivotFunction,
 				pageSize: pageSize,
 				pageOrientation: pageOrientation,
-				reportType: report.ReportType()
+				reportType: report.ReportType(),
+				matrixModel: dashboardMatrixModel(report, true)
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
@@ -16249,6 +17189,7 @@ var dashboardViewModel = function (options) {
 				pivot: report.ReportType() == 'Pivot',
 				pivotColumn: pivotData.pivotColumn,
 				pivotFunction: pivotData.pivotFunction,
+				matrixModel: dashboardMatrixModel(report, true)
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
@@ -16260,7 +17201,7 @@ var dashboardViewModel = function (options) {
 	}
 	self.ExportAllExcelExpandedReports = function () {
 		const reports = self.reports();
-		var expandedReport = _.filter(self.reports(), function (x) { return x.canDrilldown() == true});
+		var expandedReport = _.filter(self.reports(), function (x) { return x.canDrilldown() == true || x.isMatrix() });
 		const allreports = [];
 		_.forEach(expandedReport, function (report) {
 			const reportData = report.BuildReportData();
@@ -16281,6 +17222,7 @@ var dashboardViewModel = function (options) {
 				pivotColumn: pivotData.pivotColumn,
 				pivotFunction: pivotData.pivotFunction,
 				onlyAndGroupInColumnDetail: hasOnlyAndGroupInDetail ? JSON.stringify(onlyAndGroupInDetailColumnDetails) : null,
+				matrixModel: dashboardMatrixModel(report, true)
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
@@ -16324,7 +17266,8 @@ var dashboardViewModel = function (options) {
 				pivotFunction: pivotData.pivotFunction,
 				pageSize: pageSize,
 				pageOrientation: pageOrientation,
-				reportType: report.ReportType()
+				reportType: report.ReportType(),
+				matrixModel: dashboardMatrixModel(report, false)
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';

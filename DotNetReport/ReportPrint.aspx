@@ -42,9 +42,14 @@
 
             .table th,
             .table td {
-                padding: 0.75rem;
+                padding: 0.5rem;
                 vertical-align: top;
                 border: 1px solid #dee2e6;
+            }
+
+            .table-sm th,
+            .table-sm td {
+                padding: 0.25rem;
             }
 
         .table-borderless th,
@@ -85,7 +90,7 @@
                <div data-bind="template: 'filter-details-summary'"></div>
            </div>
 
-           <div class="report-chart" data-bind="attr: {id: 'chart_div_' + ReportID()}, visible: isChart"></div>
+            <div class="report-chart" data-bind="attr: {id: 'chart_div_' + ReportID(), 'data-chart-uid': _chartUid}, visible: isChart"></div>
            <!--<div data-bind="with: $root">
            <div class="" data-bind="ifnot: EditFiltersOnReport">
                <div data-bind="template: {name: 'fly-filter-template'}"></div>
@@ -119,8 +124,8 @@
 
    <script type="text/html" id="report-render">
        <div data-bind="with: ReportData">
-             <div data-bind="foreach: Rows">
-         <div data-bind="html: renderedHtml, css: { 'card-view': $parents[$parents.length-1].cardView }"></div>
+              <div class="dr-render-rows" data-bind="foreach: Rows">
+          <div data-bind="html: renderedHtml, css: { 'card-view': ($parents[$parents.length-1] || {}).cardView }"></div>
 
          <div data-bind="foreach: subReportsRan">
              <!-- ko if: !_isInline -->
@@ -141,6 +146,9 @@
            <div class="clearfix"></div>
            <div class="list-overflow-auto" style="padding-top: 0; margin-top: 0;">
                <p data-bind="html: ReportDescription, visible: ReportDescription"></p>
+                <!-- ko if: !$data._isPlaceholder -->
+                <div class="report-chart" data-bind="attr: {id: 'chart_div_' + ReportID(), 'data-chart-uid': _chartUid}, visible: isChart"></div>
+                <!-- /ko -->
                <div data-bind="with: ReportResult" class="small">
                    <div data-bind="visible: !ReportData()">
                        <div class="report-spinner"></div>
@@ -219,28 +227,26 @@
    </script>
 
    <script type="text/html" id="report-widget">
-       <div style="text-align: center; width: 100%;font-size: 48px">
+        <div data-bind="style: { 'font-size': (FontSize ? FontSize : '48px'),'text-align': Alignment ? Alignment : 'center','color': FontColor ? FontColor : '#000000','background-color':BackColor ? BackColor : '#fff' }, kpiVerticalAlign: typeof VerticalAlignment !== 'undefined' ? VerticalAlignment : 'top'" style="width: 100%;">
            <span data-bind="visible: Rows.length < 1" title="No data found">/</span>
 
            <div data-bind="if: Rows.length > 0">
                <div data-bind="with: $parent.rows[0].Items[0]">
-                   <span class="preserve-space" data-bind="html: formattedVal"></span>
+                    <span class="preserve-space" data-bind="html: $parent.formatKpiValue(Value, formattedVal())"></span>
 
-                   <!-- ko if: $parent.Rows.length > 1 && $parents[$parents.length-2].showPriorInKpi() -->
+                    <!-- ko if: $parent.Rows.length > 1 ? ($parents[$parents.length-2].showPriorInKpi != undefined ? $parents[$parents.length-2].showPriorInKpi() : $parents[$parents.length-1].showPriorInKpi()) : false -->
                    <div data-bind="style: {'font-size': '20px'}" class="text-muted">
-                       <span data-bind="text: $parent.comparisonLabel"></span>: <span class="preserve-space"data-bind="html: $parent.formatKpiValue($parent.Rows[1].Items[0].Value, $parent.Rows[1].Items[0].formattedVal)"></span>
-                       <span data-bind="style: {'color': $parent.calculateRate() > 0 ? 'green' : 'red', 'font-size': '20px'}">
+                        <span data-bind="text: $parent.comparisonLabel"></span>: <span class="preserve-space" data-bind="html: $parent.formatKpiValue($parent.Rows[1].Items[0].Value, $parent.Rows[1].Items[0].formattedVal)"></span>
+                        <span data-bind="style: {'color': $parent.calculateRate() > 0 ? $parent.PositiveColor : $parent.NegativeColor, 'font-size': '20px'}">
                            <i data-bind="css: $parent.calculateRate() > 0 ? 'fa fa-arrow-up' : 'fa fa-arrow-down'"></i>
                            <span data-bind="html: Math.abs($parent.calculateRate()) + '%'"></span>
                        </span>
-
                    </div>
                    <!-- /ko -->
 
                </div>
            </div>
        </div>
-
    </script>
 
    <script type="text/html" id="report-column">
@@ -293,13 +299,13 @@
    <script type="text/html" id="report-table">
        <div class="table-responsive">
            <table class="table table-hover table-condensed" data-bind="attr: {class: 'table table-striped table-hover table-condensed ' + $parents[2].selectedStyle()}">
-               <thead style="position: sticky; top: -1px; z-index: 2;" data-bind="if: !$parents[2].noHeaderRow(), attr: {id: 'report-table-head' + $parents[2].ReportID()}">
+                <thead style="position: sticky; top: -1px; z-index: 2;" data-bind="if: !$parents[2].noHeaderRow(), attr: {id: 'report-table-head' + $parents[2].ReportID(), 'data-table-uid': $parents[2]._chartUid}">
                    <tr class="no-highlight" data-bind="sortableColumns: { handle: '.sortable', cursor: 'move', placeholder: 'drop-highlight',selectedFields: $parents[2].SelectedFields }">                        
                        <!-- ko template: 'report-column-header', data: $data -->
                        <!-- /ko-->
                    </tr>
                </thead>
-               <tbody data-bind="attr: {id: 'report-table-body' + $parents[2].ReportID()}">
+                <tbody data-bind="attr: {id: 'report-table-body' + $parents[2].ReportID(), 'data-table-uid': $parents[2]._chartUid}">
                    <tr style="display: none;" data-bind="visible: Rows.length < 1">
                        <td data-bind="attr:{colspan: Columns.length + 1}">
                            No records found
@@ -400,6 +406,10 @@
         a[href]:after {
             content: none !important;
         }
+        .report-chart {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
     </style>
     <script type="text/javascript">
 
@@ -494,9 +504,13 @@
 
         var checkInterval;
         var placeholdersReady = false;
+        function resizeCharts() {
+            $('.report-chart').each(function () { if (this._echart) this._echart.resize({ animation: { duration: 0 } }); });
+        }
         function showReportWhenReady() {
             if (placeholdersReady && checkReportsLoaded()) {
                 $('.report-inner').show();
+                resizeCharts();
                 if (checkInterval) {
                     clearInterval(checkInterval);
                 }
@@ -594,6 +608,7 @@
             // Safety net only. 
             setTimeout(function () {
                 $('.report-inner').show();
+                resizeCharts();
                 if (checkInterval) {
                     clearInterval(checkInterval);
                 }

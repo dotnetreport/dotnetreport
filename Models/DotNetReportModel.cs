@@ -70,6 +70,8 @@ namespace ReportBuilder.Web.Models
         public string ReportSettings { get; set; }
         public bool HideReportHeader { get; set; }
         public bool HideReportFooter { get; set; }
+        // Matrix subtotal queries for values that can't be added up (Avg, Count Distinct...)
+        public List<MatrixLevelSql> MatrixLevels { get; set; }
     }
 
     public class DotNetReportPrintModel : DotNetReportModel
@@ -563,6 +565,42 @@ namespace ReportBuilder.Web.Models
         public string customDateFormat { get; set; }
         public string fieldType { get; set; }
         public string selectedAggregate { get; set; }
+        [JsonConverter(typeof(FieldConditionListConverter))]
+        public List<FieldConditionFormat> fieldConditionVal { get; set; }
+    }
+    // fieldConditionVal is an array from the browser but a JSON string from the API (saved reports, schedules)
+    public class FieldConditionListConverter : JsonConverter<List<FieldConditionFormat>>
+    {
+        public static List<FieldConditionFormat> Parse(JToken token)
+        {
+            try
+            {
+                if (token == null || token.Type == JTokenType.Null) return null;
+                if (token.Type == JTokenType.String)
+                {
+                    var text = token.ToString();
+                    if (string.IsNullOrWhiteSpace(text)) return null;
+                    token = JToken.Parse(text);
+                }
+                return token.Type == JTokenType.Array ? token.ToObject<List<FieldConditionFormat>>() : null;
+            }
+            catch { return null; }
+        }
+
+        public override List<FieldConditionFormat> ReadJson(JsonReader reader, Type objectType, List<FieldConditionFormat> existingValue, bool hasExistingValue, JsonSerializer serializer)
+            => Parse(JToken.Load(reader));
+
+        public override void WriteJson(JsonWriter writer, List<FieldConditionFormat> value, JsonSerializer serializer)
+            => JToken.FromObject(value ?? new List<FieldConditionFormat>()).WriteTo(writer);
+    }
+    public class FieldConditionFormat
+    {
+        public string value { get; set; }
+        public string value2 { get; set; }
+        public string @operator { get; set; }
+        public string fontColor { get; set; }
+        public string backColor { get; set; }
+        public bool? fontBold { get; set; }
     }
     public class LinkFieldItem
     {
@@ -603,6 +641,8 @@ namespace ReportBuilder.Web.Models
         public bool subTotalPerGroup { get; set; }
         public string totalRowFormat { get; set; }
         public string reportType { get; set; }
+        // Matrix reports send the table as built on screen
+        public string matrixModel { get; set; }
     }
     public interface IDnrDataConnection
     {
@@ -727,13 +767,35 @@ namespace ReportBuilder.Web.Models
 
         /// <summary>Strip executable markup from a raw HTML fragment. Null/empty passes through.</summary>
         public static string SanitizeReportHtml(string html)
-            => string.IsNullOrEmpty(html) ? html : GetReportHtmlSanitizer().Sanitize(html);
+            => string.IsNullOrEmpty(html) ? html : SanitizeKeepingStylePlaceholders(html);
 
         private static bool TrySanitizeReportHtml(string html, out string clean)
         {
             _htmlRemovedSomething = false;
-            clean = GetReportHtmlSanitizer().Sanitize(html);
+            clean = SanitizeKeepingStylePlaceholders(html);
             return _htmlRemovedSomething;
+        }
+
+        private static readonly Regex _styleAttrRegex = new Regex(@"(\bstyle\s*=\s*)(""[^""]*""|'[^']*')", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex _stylePlaceholderRegex = new Regex(@"\{\{(?:[^{}<""'();\\&]|&(?:gt|lt|amp|#\d+);)+\}\}", RegexOptions.Compiled);
+
+        // {{field}} isn't valid css, so the sanitizer drops styles like "background-color: {{Field}}"; swap in var() and restore after
+        private static string SanitizeKeepingStylePlaceholders(string html)
+        {
+            if (html.IndexOf("{{", StringComparison.Ordinal) < 0) return GetReportHtmlSanitizer().Sanitize(html);
+
+            var tokens = new Dictionary<string, string>();
+            var prefix = "--drph" + Guid.NewGuid().ToString("N").Substring(0, 8) + "-";
+            var prepared = _styleAttrRegex.Replace(html, m => m.Groups[1].Value + _stylePlaceholderRegex.Replace(m.Groups[2].Value, p =>
+            {
+                var token = "var(" + prefix + tokens.Count + ")";
+                tokens[token] = p.Value;
+                return token;
+            }));
+
+            var clean = GetReportHtmlSanitizer().Sanitize(prepared);
+            foreach (var t in tokens) clean = clean.Replace(t.Key, t.Value);
+            return clean;
         }
 
         public static string SanitizeReportModelForMethod(string method, string model)
@@ -1431,17 +1493,24 @@ namespace ReportBuilder.Web.Models
                     int increment = rowstart == headerRow ? 1 : 0;
                     for (int rowIndex = 0; rowIndex < dt.Rows.Count; rowIndex++)
                     {
-                        var cellValue = dt.Rows[rowIndex][dc.ColumnName]?.ToString();
-                        if (!string.IsNullOrEmpty(cellValue))
+                        var raw = dt.Rows[rowIndex][dc.ColumnName];
+                        var cellValue = raw?.ToString();
+                        // conditional formatting rule wins over the column's own colors, same as on screen
+                        var cond = MatchFieldCondition(formatColumn, raw);
+                        if (!string.IsNullOrEmpty(cellValue) || cond != null)
                         {
                             var cell = ws.Cells[rowIndex + rowstart + increment, i];
-                            if (!string.IsNullOrEmpty(formatColumn.fontColor))
-                                cell.Style.Font.Color.SetColor(ColorTranslator.FromHtml(formatColumn.fontColor));
-                            if (!string.IsNullOrEmpty(formatColumn.backColor))
+                            var fontColor = !string.IsNullOrEmpty(cond?.fontColor) ? cond.fontColor : formatColumn.fontColor;
+                            var backColor = !string.IsNullOrEmpty(cond?.backColor) ? cond.backColor : formatColumn.backColor;
+                            if (!string.IsNullOrEmpty(fontColor))
+                                cell.Style.Font.Color.SetColor(ColorTranslator.FromHtml(fontColor));
+                            if (!string.IsNullOrEmpty(backColor))
                             {
                                 cell.Style.Fill.PatternType = OfficeOpenXml.Style.ExcelFillStyle.Solid;
-                                cell.Style.Fill.BackgroundColor.SetColor(ColorTranslator.FromHtml(formatColumn.backColor));
+                                cell.Style.Fill.BackgroundColor.SetColor(ColorTranslator.FromHtml(backColor));
                             }
+                            if (cond?.fontBold == true)
+                                cell.Style.Font.Bold = true;
                         }
                     }
                 }
@@ -2187,6 +2256,8 @@ namespace ReportBuilder.Web.Models
                 : drilldownSql + " " + DotNetReportHelper.GetWhereClause(sql);
 
             var baseDataTable = databaseConnection.ExecuteQuery(connectionString, baseQuery, parameters);
+            if (!baseDataTable.Columns.Contains(pivotColumn))
+                throw new Exception("Pivot column not found in the report.");
 
             var monthNames = new List<string>
             {
@@ -2196,7 +2267,7 @@ namespace ReportBuilder.Web.Models
 
             var distinctValues = baseDataTable
                 .AsEnumerable()
-                .Select(row => "[" + Convert.ToString(row[pivotColumn])?.Trim() + "]")
+                .Select(row => "[" + Convert.ToString(row[pivotColumn])?.Trim().Replace("]", "]]") + "]")
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(x => x != "[]" && x.Length <= 128)
                 .OrderBy(x =>
@@ -2348,7 +2419,7 @@ namespace ReportBuilder.Web.Models
             // pivot columns (distinctValues) × measures
             foreach (string dv in distinctValues)
             {
-                string cleanDv = dv.Trim('[', ']');
+                string cleanDv = dv.Substring(1, dv.Length - 2);
 
                 for (int m = 0; m < measureAliases.Count; m++)
                 {
@@ -2966,7 +3037,8 @@ namespace ReportBuilder.Web.Models
         }
 
 
-        private async static Task<(DataTable dt, SqlQuery qry, List<string> sqlFields)> GetDataTable(string reportSql, string connectKey)
+        // Decrypts a report query and splits its columns without running it
+        private static (SqlQuery qry, List<string> sqlFields) ParseReportSql(string reportSql)
         {
             var qry = new SqlQuery();
             var sql = Decrypt(reportSql);
@@ -2980,7 +3052,13 @@ namespace ReportBuilder.Web.Models
             {
                 qry.sql = sql;
             }
-            var sqlFields = SplitSqlColumns(sql);
+            return (qry, SplitSqlColumns(sql));
+        }
+
+        private async static Task<(DataTable dt, SqlQuery qry, List<string> sqlFields)> GetDataTable(string reportSql, string connectKey)
+        {
+            var (qry, sqlFields) = ParseReportSql(reportSql);
+            var sql = qry.sql;
 
             // Execute sql
             var connectionString = DotNetReportHelper.GetConnectionString(connectKey);
@@ -2989,6 +3067,86 @@ namespace ReportBuilder.Web.Models
             dt = await DotNetReportHelper.ExecuteCustomFunction(dt, sql);
 
             return (dt, qry, sqlFields);
+        }
+
+        // Runs an encrypted report query and returns rows the way the report API does
+        public static async Task<DotNetReportDataModel> GetReportData(string reportSql, string connectKey)
+        {
+            var data = await GetDataTable(reportSql, connectKey);
+            return DataTableToDotNetReportDataModel(data.dt, data.sqlFields);
+        }
+
+        // Row count of an encrypted report query; -1 when it can't be counted (EXEC/CALL or error)
+        public static int GetReportRowCount(string reportSql, string connectKey)
+        {
+            try
+            {
+                var sql = Decrypt(reportSql);
+                var qry = new SqlQuery { sql = sql };
+                if (sql.StartsWith("{\"sql\""))
+                {
+                    qry = JsonConvert.DeserializeObject<SqlQuery>(sql);
+                    sql = qry.sql;
+                    if (!string.IsNullOrEmpty(qry.dbType)) dbtype = qry.dbType;
+                }
+                if (sql.StartsWith("EXEC") || sql.StartsWith("CALL")) return -1;
+
+                var sqlCount = GetCountSql(sql, SplitSqlColumns(sql, dbtype));
+                var databaseConnection = DatabaseConnectionFactory.GetConnection(dbtype);
+                return databaseConnection.GetTotalRecords(GetConnectionString(connectKey), sqlCount, sql, qry.parameters);
+            }
+            catch
+            {
+                return -1;
+            }
+        }
+
+        // COUNT(*) over a report query; duplicate aliases are renamed so the derived table is valid
+        public static string GetCountSql(string sql, List<string> sqlFields)
+        {
+            var countFields = new List<string>(sqlFields);
+            var aliasCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            bool anyDuped = false;
+            for (int f = 0; f < countFields.Count; f++)
+            {
+                var aliasPos = countFields[f].LastIndexOf(" AS ", StringComparison.Ordinal);
+                if (aliasPos < 0) continue;
+                var expr = countFields[f].Substring(0, aliasPos);
+                var aliasToken = countFields[f].Substring(aliasPos + 4).Trim();
+                var alias = aliasToken.Trim('[', ']', '`', '"');
+                if (aliasCounts.TryGetValue(alias, out var count))
+                {
+                    aliasCounts[alias] = ++count;
+                    var open = aliasToken.StartsWith("`") ? "`" : aliasToken.StartsWith("\"") ? "\"" : "[";
+                    var close = open == "[" ? "]" : open;
+                    countFields[f] = $"{expr} AS {open}{alias}_{count}{close}";
+                    anyDuped = true;
+                }
+                else
+                {
+                    aliasCounts[alias] = 1;
+                }
+            }
+            var countSource = sql;
+            if (anyDuped)
+            {
+                var selectEnd = sql.IndexOf("{FROM}", StringComparison.OrdinalIgnoreCase);
+                if (selectEnd >= 0) // custom SQL has no {FROM} placeholder — leave it untouched
+                {
+                    var selectPrefix = Regex.Match(sql, @"^\s*SELECT\s+(TOP\s+\d+\s+)?(DISTINCT\s+)?", RegexOptions.IgnoreCase).Value;
+                    countSource = selectPrefix + string.Join(", ", countFields) + sql.Substring(selectEnd);
+                }
+            }
+            var countInner = countSource.Replace("{FROM}", "FROM");
+            int countOrderByIndex = countInner.LastIndexOf("ORDER BY", StringComparison.OrdinalIgnoreCase);
+            if (countOrderByIndex > -1)
+            {
+                countInner = countInner.Substring(0, countOrderByIndex).Trim();
+            }
+
+            return dbtype == "Oracle"
+                ? "SELECT COUNT(*) FROM (" + countInner + ") countQry"
+                : "SELECT COUNT(*) FROM (" + countInner + ") AS countQry";
         }
 
         /// <summary>
@@ -3076,17 +3234,19 @@ namespace ReportBuilder.Web.Models
             List<NestedBandStyle> bandStyles = null,
             NestedBandStyle headerStyle = null)
         {
-            var outerGroupColumns = columns?
-                .Where(c => c.aggregateFunction == "Outer Group" || c.outerGroup)
-                .Select(c => c.fieldName)
-                .ToList() ?? new List<string>();
+            // a relabelled field's data column is named after its label
+            string DtName(ReportHeaderColumn c) =>
+                !dt.Columns.Contains(c.fieldName ?? "") && !string.IsNullOrEmpty(c.fieldLabel) && dt.Columns.Contains(c.fieldLabel) ? c.fieldLabel : c.fieldName;
+            var outerGroupFields = columns?
+                .Where(c => (c.aggregateFunction == "Outer Group" || c.outerGroup) && dt.Columns.Contains(DtName(c) ?? ""))
+                .GroupBy(DtName).Select(g => g.First())
+                .ToList() ?? new List<ReportHeaderColumn>();
+            var outerGroupColumns = outerGroupFields.Select(DtName).ToList();
 
             // Group headings use the column label when one is set, matching the browser and the headers.
-            var outerGroupLabels = columns?
-                .Where(c => c.aggregateFunction == "Outer Group" || c.outerGroup)
-                .GroupBy(c => c.fieldName)
-                .ToDictionary(g => g.Key, g => string.IsNullOrEmpty(g.First().fieldLabel) ? g.Key : g.First().fieldLabel)
-                ?? new Dictionary<string, string>();
+            var outerGroupLabels = outerGroupFields
+                .ToDictionary(c => DtName(c), c => string.IsNullOrEmpty(c.fieldLabel) ? c.fieldName : c.fieldLabel);
+            bool ShowGroupLabel(string gc) => outerGroupFields.FirstOrDefault(c => DtName(c) == gc)?.outerGroupShowLabel != false;
 
             OfficeOpenXml.Style.ExcelHorizontalAlignment? TableRowAlign()
             {
@@ -3327,7 +3487,7 @@ namespace ReportBuilder.Web.Models
                 {
                     var style = styles[Math.Min(depth, styles.Count - 1)];
                     var labelColumn = outerGroupColumns[depth];
-                    if (columns?.FirstOrDefault(c => c.fieldName == labelColumn)?.outerGroupShowLabel != false)
+                    if (ShowGroupLabel(labelColumn))
                         value = (outerGroupLabels.ContainsKey(labelColumn) ? outerGroupLabels[labelColumn] : labelColumn) + " - " + value;
                     var band = ws.Cells[currentRow, colstart, currentRow, colstart + Math.Max(nonGroupColCount, 1) - 1];
                     if (nonGroupColCount > 1) band.Merge = true;
@@ -3407,7 +3567,7 @@ namespace ReportBuilder.Web.Models
                     currentRow++;
 
                     // Write group label row above the group's data rows (merged, highlighted)
-                    string groupLabel = string.Join("  |  ", outerGroupColumns.Select(gc => columns?.FirstOrDefault(c => c.fieldName == gc)?.outerGroupShowLabel == false
+                    string groupLabel = string.Join("  |  ", outerGroupColumns.Select(gc => !ShowGroupLabel(gc)
                         ? (row[gc]?.ToString()?.Trim() ?? "")
                         : $"{(outerGroupLabels.ContainsKey(gc) ? outerGroupLabels[gc] : gc)} - {row[gc]?.ToString()?.Trim() ?? ""}"));
                     ws.Cells[currentRow, colstart].Value = groupLabel;
@@ -3472,7 +3632,8 @@ namespace ReportBuilder.Web.Models
                 if (!useAltPivot)
                 {
                     var pd = await DotNetReportHelper.GetPivotTable(databaseConnection, connectionString, dt, qry.sql, sqlFields, expandSqls, pivotColumn, pivotFunction, 1, int.MaxValue, null, false, parameters: qry.parameters);
-                    dt = pd.dt;
+                    // no data gives a pivot with no columns
+                    if (pd.dt.Columns.Count > 0) dt = pd.dt;
                     if (!string.IsNullOrEmpty(pd.sql)) qry.sql = pd.sql;
                     allExpanded = false;
                 }
@@ -3741,6 +3902,48 @@ namespace ReportBuilder.Web.Models
                 return xp.GetAsByteArray();
             }
         }
+        
+        // Same rules as the on-screen conditional formatting; the last matching rule wins
+        public static FieldConditionFormat MatchFieldCondition(ReportHeaderColumn col, object raw)
+        {
+            if (col?.fieldConditionVal == null || col.fieldConditionVal.Count == 0) return null;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            DateTime? date = raw is DateTime d ? d : (DateTime?)null;
+            string text = raw == null || raw == DBNull.Value ? "" : Convert.ToString(raw, inv);
+            double num = 0;
+            bool isNum = date == null && text != "" && double.TryParse(text, System.Globalization.NumberStyles.Float, inv, out num);
+            int? Cmp(string other)
+            {
+                if (date.HasValue) return DateTime.TryParse(other, out var od) ? date.Value.CompareTo(od) : (int?)null;
+                if (isNum) return double.TryParse(other, System.Globalization.NumberStyles.Float, inv, out var on) ? num.CompareTo(on) : (int?)null;
+                return null;
+            }
+            FieldConditionFormat hit = null;
+            foreach (var c in col.fieldConditionVal)
+            {
+                var list = (c.value ?? "").Split(',').Select(x => x.Trim()).ToList();
+                bool ok = false;
+                switch (c.@operator)
+                {
+                    case "=": { var r = Cmp(c.value); ok = r.HasValue ? r == 0 : text == (c.value ?? ""); break; }
+                    case "not equal": { var r = Cmp(c.value); ok = r.HasValue ? r != 0 : text != (c.value ?? ""); break; }
+                    case "in": ok = list.Contains(text); break;
+                    case "not in": ok = !list.Contains(text); break;
+                    case "all": ok = true; break;
+                    case "like": ok = !isNum && text.Contains(c.value ?? ""); break;
+                    case "not like": ok = !isNum && !text.Contains(c.value ?? ""); break;
+                    case "is blank": ok = text == ""; break;
+                    case "is not blank": ok = text != ""; break;
+                    case ">": ok = Cmp(c.value) > 0; break;
+                    case "<": ok = Cmp(c.value) < 0; break;
+                    case ">=": ok = Cmp(c.value) >= 0; break;
+                    case "<=": ok = Cmp(c.value) <= 0; break;
+                    case "between": ok = Cmp(c.value) >= 0 && Cmp(c.value2) <= 0; break;
+                }
+                if (ok) hit = c;
+            }
+            return hit;
+        }
 
         public static ReportHeaderColumn GetColumnFormatting(DataColumn dc, List<ReportHeaderColumn> columns, ref string value)
         {
@@ -3773,6 +3976,11 @@ namespace ReportBuilder.Web.Models
                     else if (formatColumn.currencySymbol != null)
                     {
                         value = Convert.ToDecimal(value).ToString(formatColumn.currencySymbol + "###,###,##0.00");
+                    }
+                    else
+                    {
+                        // no symbol picked shows as $ on screen and in Excel
+                        value = Convert.ToDecimal(value).ToString("$" + (formatColumn.decimalPlacesDigit != null ? NumberPattern(decimalFormat) : "###,###,##0.00"));
                     }
                     isCurrency = true;
                 }
@@ -4074,7 +4282,8 @@ namespace ReportBuilder.Web.Models
         public async static Task<byte[]> GetPdfFileAlt(string reportSql, string connectKey, string reportName, string chartData = null, bool allExpanded = false,
     string expandSqls = null, List<ReportHeaderColumn> columns = null, bool includeSubtotal = false, bool pivot = false, string pivotColumn = null, string pivotFunction = null,
     string pageSize = "", string pageOrientation = "", bool subTotalPerGroup = false, string filterDetailsText = null, string reportDescription = null,
-    List<ReportHeaderColumn> onlyAndGroupInDetailColumns = null, string reportType = null)
+    List<ReportHeaderColumn> onlyAndGroupInDetailColumns = null, string reportType = null,
+    string outerGroupLayout = null, bool outerGroupPageBreak = false, List<NestedBandStyle> bandStyles = null, NestedBandStyle headerStyle = null, NestedBandStyle groupHeadingStyle = null)
         {
             var dt = await BuildExportData(reportSql, connectKey, expandSqls, columns, pivot, pivotColumn, pivotFunction);
 
@@ -4089,9 +4298,7 @@ namespace ReportBuilder.Web.Models
             {
                 var connectionString = DotNetReportHelper.GetConnectionString(connectKey);
                 IDatabaseConnection databaseConnection = DatabaseConnectionFactory.GetConnection(dbtype);
-                var data = await GetDataTable(reportSql, connectKey);
-                var qry = data.qry;
-                var sqlFields = data.sqlFields;
+                var (qry, sqlFields) = ParseReportSql(reportSql); // dt already holds the data
                 if (onlyAndGroupInDetailColumns != null && onlyAndGroupInDetailColumns.Any())
                 {
                     columns.AddRange(onlyAndGroupInDetailColumns);
@@ -4169,7 +4376,21 @@ namespace ReportBuilder.Web.Models
                     }
                 }
             }
-            // ---------- END DRILLDOWN PRE-FETCH ----------
+
+            // a relabelled field's data column is named after its label
+            string DtName(ReportHeaderColumn c) =>
+                !string.IsNullOrEmpty(c.fieldName) && dt.Columns.Contains(c.fieldName) ? c.fieldName
+                : !string.IsNullOrEmpty(c.fieldLabel) && dt.Columns.Contains(c.fieldLabel) ? c.fieldLabel : null;
+            var outerGroupColumns = (columns ?? new List<ReportHeaderColumn>())
+                .Where(c => (c.aggregateFunction == "Outer Group" || c.outerGroup) && DtName(c) != null)
+                .GroupBy(c => DtName(c)).Select(g => g.First()).ToList();
+            var outerGroupIndexes = new HashSet<int>(outerGroupColumns.Select(c => dt.Columns.IndexOf(DtName(c))));
+            bool hasOuterGroups = outerGroupIndexes.Any();
+            var rowOrder = Enumerable.Range(0, dt.Rows.Count).ToList();
+            string GroupValue(DataRow r, ReportHeaderColumn c) => r[DtName(c)]?.ToString()?.Trim() ?? "";
+            string GroupKey(DataRow r) => string.Join("|", outerGroupColumns.Select(c => GroupValue(r, c)));
+            if (hasOuterGroups)
+                rowOrder = rowOrder.OrderBy(i => GroupKey(dt.Rows[i])).ToList(); // stable, keeps the report's order inside a group
 
             var document = new PdfDocument();
             int leftMargin = 40;
@@ -4206,6 +4427,7 @@ namespace ReportBuilder.Web.Models
             List<double> columnWidths = new List<double>();
             foreach (DataColumn col in dt.Columns)
             {
+                if (outerGroupIndexes.Contains(col.Ordinal)) { columnWidths.Add(0); continue; }
                 string headerText = col.ColumnName;
                 double width = gfxMeasure.MeasureString(headerText, fontMeasure).Width + 10;
                 foreach (DataRow row in dt.Rows.Cast<DataRow>().Take(20)) // sample first 20 rows for width
@@ -4222,23 +4444,24 @@ namespace ReportBuilder.Web.Models
             gfxMeasure = null;
             document.Pages.Remove(tempPage); // remove temp measuring page
 
-            if (!String.IsNullOrEmpty(pageSize) && availableContentWidth > 0 && columnWidths.Count > 0)
+            int shownColumnCount = columnWidths.Count(w => w > 0);
+            if (!String.IsNullOrEmpty(pageSize) && availableContentWidth > 0 && shownColumnCount > 0)
             {
                 double sumWidths = columnWidths.Sum();
                 if (sumWidths > availableContentWidth)
                 {
                     double minAllowed = minColumnWidth * 0.5;
-                    if (availableContentWidth >= columnWidths.Count * minAllowed)
+                    if (availableContentWidth >= shownColumnCount * minAllowed)
                     {
                         double scale = availableContentWidth / sumWidths;
                         for (int idx = 0; idx < columnWidths.Count; idx++)
-                            columnWidths[idx] = Math.Max(minAllowed, columnWidths[idx] * scale);
+                            if (columnWidths[idx] > 0) columnWidths[idx] = Math.Max(minAllowed, columnWidths[idx] * scale);
                     }
                     else
                     {
-                        double equalWidth = availableContentWidth / columnWidths.Count;
+                        double equalWidth = availableContentWidth / shownColumnCount;
                         for (int idx = 0; idx < columnWidths.Count; idx++)
-                            columnWidths[idx] = equalWidth;
+                            if (columnWidths[idx] > 0) columnWidths[idx] = equalWidth;
                     }
                 }
             }
@@ -4259,7 +4482,7 @@ namespace ReportBuilder.Web.Models
                 double cellPadding = 3;
                 XRect rect = new XRect();
 
-                void AddNewPageWithHeaders(bool firstPage = false)
+                void AddNewPageWithHeaders(bool firstPage = false, bool withHeader = true)
                 {
                     page = document.AddPage();
                     if (!String.IsNullOrEmpty(pageSize))
@@ -4384,6 +4607,37 @@ namespace ReportBuilder.Web.Models
                         }
                     }
 
+                    if (withHeader) DrawColumnHeaders();
+                }
+
+                // colors and lines set on screen (table style, column formats, group bands)
+                XSolidBrush BrushFor(string hex)
+                {
+                    if (string.IsNullOrWhiteSpace(hex) || hex == "transparent") return null;
+                    try { var c = ColorTranslator.FromHtml(hex.Trim()); return c.A == 0 ? null : new XSolidBrush(XColor.FromArgb(c.R, c.G, c.B)); }
+                    catch { return null; }
+                }
+                XPen PenFor(string border, string color, string fallbackColor = null)
+                {
+                    if (border != "thin" && border != "thick") return null;
+                    var brush = BrushFor(color) ?? BrushFor(fallbackColor) ?? new XSolidBrush(XColors.Black);
+                    return new XPen(brush.Color, border == "thick" ? 1.5 : 0.75);
+                }
+                XStringFormat AlignFormat(string align, bool top = false)
+                {
+                    switch ((align ?? "").ToLower())
+                    {
+                        case "right": return top ? XStringFormats.TopRight : XStringFormats.CenterRight;
+                        case "center": return top ? XStringFormats.TopCenter : XStringFormats.Center;
+                        default: return top ? XStringFormats.TopLeft : XStringFormats.CenterLeft;
+                    }
+                }
+                ReportHeaderColumn ColumnFor(int k) =>
+                    columns?.FirstOrDefault(c => c.fieldName == dt.Columns[k].ColumnName) ?? columns?.FirstOrDefault(c => c.fieldLabel == dt.Columns[k].ColumnName)
+                    ?? (columns != null && columns.Count > k ? columns[k] : null);
+
+                void DrawColumnHeaders()
+                {
                     currentXPosition = leftMargin;
 
                     var headerLines = new List<List<string>>();
@@ -4391,7 +4645,8 @@ namespace ReportBuilder.Web.Models
                     int headerMaxLines = 1;
                     for (int k = 0; k < dt.Columns.Count; k++)
                     {
-                        var columnFormatting = columns != null && columns.Count > k ? columns[k] : new ReportHeaderColumn();
+                        if (outerGroupIndexes.Contains(k)) { headerNames.Add(""); headerLines.Add(new List<string>()); continue; }
+                        var columnFormatting = ColumnFor(k) ?? new ReportHeaderColumn();
                         var columnName = !string.IsNullOrEmpty(columnFormatting.fieldLabel)
                             ? columnFormatting.fieldLabel
                             : (!string.IsNullOrEmpty(columnFormatting.fieldName)
@@ -4407,11 +4662,21 @@ namespace ReportBuilder.Web.Models
                     }
 
                     int headerHeight = (int)((fontBold.Height + cellPadding * 2) * headerMaxLines);
+                    var headerPen = PenFor(headerStyle?.border, headerStyle?.borderColor) ?? XPens.LightGray;
                     for (int k = 0; k < dt.Columns.Count; k++)
                     {
+                        if (outerGroupIndexes.Contains(k)) continue;
+                        var fc = ColumnFor(k);
                         rect = new XRect(currentXPosition, currentYPosition, columnWidths[k], headerHeight);
-                        gfx.DrawRectangle(XPens.LightGray, rect);
+                        var back = BrushFor(fc?.headerBackColor) ?? BrushFor(headerStyle?.backColor);
+                        if (back != null) gfx.DrawRectangle(back, rect);
+                        gfx.DrawRectangle(headerPen, rect);
 
+                        var headerBrush = BrushFor(fc?.headerFontColor) ?? BrushFor(headerStyle?.fontColor) ?? GetBrushWithColor();
+                        var headerFont = fc?.headerFontBold == false || (fc?.headerFontBold == null && headerStyle?.bold == false) ? fontNormal : fontBold;
+                        var align = fc?.headerAlign?.ToLower();
+                        if (string.IsNullOrEmpty(align) && !string.IsNullOrEmpty(fc?.fieldAlign) && fc.fieldAlign != "Auto") align = fc.fieldAlign.ToLower();
+                        if (string.IsNullOrEmpty(align)) align = headerStyle?.align;
                         var cellLines = headerLines[k];
                         double textBlockHeight = cellLines.Count * fontBold.Height;
                         double yPos = currentYPosition + (headerHeight - textBlockHeight) / 2;
@@ -4419,7 +4684,7 @@ namespace ReportBuilder.Web.Models
                         {
                             XRect lineRect = new XRect(rect.Left, yPos, rect.Width, fontBold.Height);
                             lineRect.Inflate(-cellPadding, 0);
-                            gfx.DrawString(l, fontBold, GetBrushWithColor(), lineRect, XStringFormats.TopLeft);
+                            gfx.DrawString(l, headerFont, headerBrush, lineRect, AlignFormat(align, true));
                             yPos += fontBold.Height;
                         }
                         currentXPosition += (int)columnWidths[k];
@@ -4466,19 +4731,62 @@ namespace ReportBuilder.Web.Models
                     }
                     currentYPosition += 4;
                 }
-                AddNewPageWithHeaders(true);
-                var outerGroupIndexes = new HashSet<int>();
+                AddNewPageWithHeaders(true, withHeader: !hasOuterGroups);
 
-                if (columns != null)
+                string GroupText(ReportHeaderColumn c, DataRow row)
                 {
-                    for (int i = 0; i < columns.Count; i++)
-                    {
-                        if (columns[i].aggregateFunction == "Outer Group")
-                            outerGroupIndexes.Add(i);
-                    }
+                    var value = GroupValue(row, c);
+                    return c.outerGroupShowLabel == false ? value : (string.IsNullOrEmpty(c.fieldLabel) ? c.fieldName : c.fieldLabel) + " - " + value;
                 }
 
-                bool hasOuterGroups = outerGroupIndexes.Any();
+                void DrawBand(string text, NestedBandStyle style, int height)
+                {
+                    var bandRect = new XRect(leftMargin, currentYPosition, Math.Max(columnWidths.Sum(), 200), height);
+                    var back = BrushFor(style?.backColor);
+                    if (back != null) gfx.DrawRectangle(back, bandRect);
+                    var pen = PenFor(style?.border, style?.borderColor);
+                    if (pen != null) gfx.DrawRectangle(pen, bandRect);
+                    var textRect = bandRect;
+                    textRect.Inflate(back != null || pen != null ? -6 : 0, 0);
+                    var font = style == null || style.bold ? fontBold : fontNormal;
+                    gfx.DrawString(text, font, BrushFor(style?.fontColor) ?? XBrushes.Black, textRect, AlignFormat(style?.align));
+                    currentYPosition += height;
+                }
+
+                bool nestedLayout = outerGroupLayout == "nested";
+                var nestedStyles = bandStyles != null && bandStyles.Count > 0 ? bandStyles : NestedBandStyle.Defaults();
+
+                void DrawGroupHeading(DataRow row, DataRow prevRow)
+                {
+                    bool firstGroup = prevRow == null;
+                    if (nestedLayout)
+                    {
+                        // bands from the first level that changed, like the screen
+                        int depth = 0;
+                        if (!firstGroup)
+                            while (depth < outerGroupColumns.Count - 1 && GroupValue(row, outerGroupColumns[depth]) == GroupValue(prevRow, outerGroupColumns[depth]))
+                                depth++;
+                        if (!firstGroup) currentYPosition += 10;
+                        if (!firstGroup && depth == 0 && outerGroupPageBreak)
+                            AddNewPageWithHeaders(withHeader: false);
+                        else if (currentYPosition + 24 * (outerGroupColumns.Count - depth) + 60 > pageHeight)
+                            AddNewPageWithHeaders(withHeader: false);
+                        for (int d = depth; d < outerGroupColumns.Count; d++)
+                            DrawBand(GroupText(outerGroupColumns[d], row), nestedStyles[Math.Min(d, nestedStyles.Count - 1)], 22);
+                        currentYPosition += 4;
+                        DrawColumnHeaders();
+                        return;
+                    }
+
+                    var label = string.Join("  |  ", outerGroupColumns.Select(c => GroupText(c, row)));
+                    if (!firstGroup) currentYPosition += 12;
+                    // keep the heading with its header and first row
+                    if (currentYPosition + 80 > pageHeight)
+                        AddNewPageWithHeaders(withHeader: false);
+                    DrawBand(label, groupHeadingStyle ?? new NestedBandStyle { align = "left" }, 22);
+                    currentYPosition += 2;
+                    DrawColumnHeaders();
+                }
 
                 void DrawSubTotalRow(IEnumerable<DataRow> rows)
                 {
@@ -4488,6 +4796,7 @@ namespace ReportBuilder.Web.Models
                     currentXPosition = leftMargin;
                     for (int j = 0; j < dt.Columns.Count; j++)
                     {
+                        if (outerGroupIndexes.Contains(j)) continue;
                         var dc = dt.Columns[j];
                         var dummyVal = "";
                         var formatColumn = GetColumnFormatting(dc, columns, ref dummyVal);
@@ -4520,36 +4829,36 @@ namespace ReportBuilder.Web.Models
                 }
 
                 string lastGroupKey = null;
+                DataRow previousRow = null;
+                var gridBrush = BrushFor(headerStyle?.gridColor);
+                var rowPen = PenFor(headerStyle?.rowBorder, headerStyle?.rowBorderColor)
+                    ?? (gridBrush != null ? new XPen(gridBrush.Color, 0.5) : XPens.WhiteSmoke);
+                bool gridVertical = headerStyle?.gridVertical != false;
 
-                for (int i = 0; i < dt.Rows.Count; i++)
+                foreach (int i in rowOrder)
                 {
                     currentXPosition = leftMargin;
 
-                    // Build group key using outer group columns
-                    string groupKey = "";
-                    foreach (int idx in outerGroupIndexes)
-                    {
-                        groupKey += dt.Rows[i][idx]?.ToString() + "|";
-                    }
-
+                    string groupKey = hasOuterGroups ? GroupKey(dt.Rows[i]) : "";
                     bool isNewGroup = groupKey != lastGroupKey;
 
-                    // Per-group subtotal: when group changes, draw subtotal for completed group
-                    if (isNewGroup && lastGroupKey != null && hasOuterGroups)
+                    if (isNewGroup && hasOuterGroups)
                     {
-                        if (subTotalPerGroup && includeSubtotal)
+                        // per-group subtotal for the group that just ended
+                        if (lastGroupKey != null && subTotalPerGroup && includeSubtotal)
                             DrawSubTotalRow(currentGroupRowsList);
                         currentGroupRowsList = new List<DataRow>();
+                        DrawGroupHeading(dt.Rows[i], previousRow);
                     }
+                    previousRow = dt.Rows[i];
 
                     int maxLines = 1;
 
                     // Measure row height first
                     for (int j = 0; j < dt.Columns.Count; j++)
                     {
+                        if (outerGroupIndexes.Contains(j)) continue;
                         string value = dt.Rows[i][j]?.ToString() ?? "";
-                        if (outerGroupIndexes.Contains(j) && !isNewGroup)
-                            value = ""; // blank grouped columns for repeated rows
 
                         var lines = WrapText(gfx, value,
                             new XRect(0, 0, columnWidths[j], 9999),
@@ -4567,15 +4876,13 @@ namespace ReportBuilder.Web.Models
                     }
 
                     currentXPosition = leftMargin;
+                    int stripeIndex = hasOuterGroups ? currentGroupRowsList.Count : allRowsList.Count;
 
                     for (int j = 0; j < dt.Columns.Count; j++)
                     {
+                        if (outerGroupIndexes.Contains(j)) continue;
                         var dc = dt.Columns[j];
                         var rawValue = dt.Rows[i][j]?.ToString() ?? "";
-
-                        // Blank grouped columns unless first occurrence
-                        if (outerGroupIndexes.Contains(j) && !isNewGroup)
-                            rawValue = "";
 
                         var tempVal = rawValue;
                         var formatColumn = GetColumnFormatting(dc, columns, ref tempVal);
@@ -4586,7 +4893,18 @@ namespace ReportBuilder.Web.Models
                             XStringFormats.Center);
 
                         rect = new XRect(currentXPosition, currentYPosition, columnWidths[j], rowHeight);
-                        gfx.DrawRectangle(XPens.WhiteSmoke, rect);
+
+                        // conditional format wins over the column colors, then the table's row / alternate row colors
+                        var cond = MatchFieldCondition(formatColumn, dt.Rows[i][j]);
+                        bool altRow = stripeIndex % 2 == 1;
+                        var cellBack = BrushFor(cond?.backColor) ?? BrushFor(formatColumn.backColor)
+                            ?? (altRow ? BrushFor(headerStyle?.altRowBackColor) : null) ?? BrushFor(headerStyle?.rowBackColor);
+                        var cellBrush = BrushFor(cond?.fontColor) ?? BrushFor(formatColumn.fontColor)
+                            ?? (altRow ? BrushFor(headerStyle?.altRowFontColor) : null) ?? BrushFor(headerStyle?.rowFontColor) ?? XBrushes.Black;
+                        var cellFont = formatColumn.fontBold == true || cond?.fontBold == true ? fontBold : fontNormal;
+                        if (cellBack != null) gfx.DrawRectangle(cellBack, rect);
+                        if (gridVertical) gfx.DrawRectangle(rowPen, rect);
+                        else gfx.DrawLine(rowPen, rect.Left, rect.Bottom, rect.Right, rect.Bottom);
 
                         var horizontalAlignment =
                             formatColumn.fieldAlign == "Right" ||
@@ -4596,6 +4914,8 @@ namespace ReportBuilder.Web.Models
                                 : formatColumn.fieldAlign == "Center"
                                     ? XStringFormats.Center
                                     : XStringFormats.CenterLeft;
+                        if ((string.IsNullOrEmpty(formatColumn.fieldAlign) || formatColumn.fieldAlign == "Auto") && !string.IsNullOrEmpty(headerStyle?.rowAlign))
+                            horizontalAlignment = AlignFormat(headerStyle.rowAlign);
 
                         var yPosition = currentYPosition + 1;
 
@@ -4603,7 +4923,7 @@ namespace ReportBuilder.Web.Models
                         {
                             XRect lineRect = new XRect(rect.Left, yPosition, rect.Width, fontNormal.Height);
                             lineRect.Inflate(-cellPadding, -cellPadding);
-                            gfx.DrawString(l, fontNormal, XBrushes.Black, lineRect, horizontalAlignment);
+                            gfx.DrawString(l, cellFont, cellBrush, lineRect, horizontalAlignment);
                             yPosition += fontNormal.Height;
                         }
 
@@ -4641,7 +4961,7 @@ namespace ReportBuilder.Web.Models
                 return ms.ToArray();
             }
         }
-        private static string SubstituteHtmlPlaceholders(string html, string currentUserName, string currentUserRoles, int pageNumber, int totalPages, bool useWordFields = false, string reportName = null)
+        internal static string SubstituteHtmlPlaceholders(string html, string currentUserName, string currentUserRoles, int pageNumber, int totalPages, bool useWordFields = false, string reportName = null)
         {
             if (string.IsNullOrEmpty(html)) return "";
             var now = DateTime.Now;
@@ -4859,6 +5179,9 @@ namespace ReportBuilder.Web.Models
                             AddImageToBody(wordDocument, mainPart.GetIdOfPart(imagePart), widthInEmus, heightInEmus);
                         }
                     }
+                    // a relabelled field's data column is named after its label
+                    string WordDtName(ReportHeaderColumn c) =>
+                        !dt.Columns.Contains(c.fieldName ?? "") && !string.IsNullOrEmpty(c.fieldLabel) && dt.Columns.Contains(c.fieldLabel) ? c.fieldLabel : c.fieldName;
                     if (hasCustomHtml)
                     {
                         customHtml = ConvertLayoutsForWord(customHtml, addTableBorders: true);
@@ -4873,17 +5196,17 @@ namespace ReportBuilder.Web.Models
                         body.AppendChild(new Paragraph());
                     }
                     // Outer groups: a heading (or nested heading rows) above one table per group
-                    else if (dt.Rows.Count > 0 && (columns?.Any(c => (c.aggregateFunction == "Outer Group" || c.outerGroup) && dt.Columns.Contains(c.fieldName)) ?? false))
+                    else if (dt.Rows.Count > 0 && (columns?.Any(c => (c.aggregateFunction == "Outer Group" || c.outerGroup) && dt.Columns.Contains(WordDtName(c) ?? "")) ?? false))
                     {
-                        var groupNames = columns.Where(c => (c.aggregateFunction == "Outer Group" || c.outerGroup) && dt.Columns.Contains(c.fieldName))
-                            .Select(c => c.fieldName).Distinct().OrderBy(n => dt.Columns[n].Ordinal).ToList();
+                        var groupNames = columns.Where(c => (c.aggregateFunction == "Outer Group" || c.outerGroup) && dt.Columns.Contains(WordDtName(c) ?? ""))
+                            .Select(WordDtName).Distinct().OrderBy(n => dt.Columns[n].Ordinal).ToList();
                         var detailColumns = dt.Columns.Cast<DataColumn>().Where(c => !groupNames.Contains(c.ColumnName)).ToList();
                         var groupLabels = groupNames.ToDictionary(n => n, n =>
                         {
-                            var gc = columns.First(c => c.fieldName == n);
+                            var gc = columns.First(c => WordDtName(c) == n);
                             return string.IsNullOrEmpty(gc.fieldLabel) ? n : gc.fieldLabel;
                         });
-                        bool ShowGroupLabel(string n) => columns.FirstOrDefault(c => c.fieldName == n)?.outerGroupShowLabel != false;
+                        bool ShowGroupLabel(string n) => columns.FirstOrDefault(c => WordDtName(c) == n)?.outerGroupShowLabel != false;
                         string GroupValue(string n, DataRow r) => r[n]?.ToString()?.Trim() ?? "";
                         ReportHeaderColumn ColumnFor(DataColumn dc) => columns.FirstOrDefault(c => c.fieldName == dc.ColumnName);
 
@@ -4941,13 +5264,7 @@ namespace ReportBuilder.Web.Models
                             var groupTable = new Table();
                             groupTable.AppendChild(new TableProperties(
                                 new Justification() { Val = JustificationValues.Center },
-                                new TableBorders(
-                                    new TopBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                                    new LeftBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                                    new BottomBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                                    new RightBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                                    new InsideHorizontalBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                                    new InsideVerticalBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" }),
+                                WordTableBorders(headerStyle),
                                 new TableLayout() { Type = TableLayoutValues.Fixed }));
                             var grid = new TableGrid();
                             foreach (var gw in groupWidths) grid.Append(new GridColumn() { Width = gw.ToString() });
@@ -4978,7 +5295,7 @@ namespace ReportBuilder.Web.Models
                                     ?? (hc?.fieldAlign != "Auto" ? WordAlign(hc?.fieldAlign) : null)
                                     ?? WordAlign(headerStyle?.align);
                                 var headerCell = new TableCell(CellParagraph(string.IsNullOrEmpty(hc?.fieldLabel) ? dc.ColumnName : hc.fieldLabel,
-                                    WordHex(hc?.headerFontColor) ?? WordHex(headerStyle?.fontColor) ?? "156082", true, headerAlign, "16"));
+                                    WordHex(hc?.headerFontColor) ?? WordHex(headerStyle?.fontColor) ?? "156082", headerStyle?.bold != false || hc?.headerFontBold == true, headerAlign, "16"));
                                 StyleWordCell(headerCell, WordHex(hc?.headerBackColor) ?? WordHex(headerStyle?.backColor), headerStyle?.border, headerStyle?.borderColor);
                                 groupHeaderRow.AppendChild(headerCell);
                             }
@@ -4999,14 +5316,15 @@ namespace ReportBuilder.Web.Models
                                     {
                                         try { groupTotals[k] += Convert.ToDecimal(rows[ri][dc.ColumnName]); } catch { }
                                     }
-                                    var ownFill = WordHex(fc?.backColor);
-                                    var ownFont = WordHex(fc?.fontColor);
+                                    var cond = MatchFieldCondition(fc, rows[ri][dc.ColumnName]);
+                                    var ownFill = WordHex(!string.IsNullOrEmpty(cond?.backColor) ? cond.backColor : fc?.backColor);
+                                    var ownFont = WordHex(!string.IsNullOrEmpty(cond?.fontColor) ? cond.fontColor : fc?.fontColor);
                                     var fill = ownFill != null && ownFill != groupRowFill ? ownFill : ((alt ? groupAltFill : null) ?? groupRowFill);
                                     var font = ownFont != null && ownFont != groupRowFont ? ownFont : ((alt ? groupAltFont : null) ?? groupRowFont);
                                     var align = (fc?.fieldAlign != "Auto" ? WordAlign(fc?.fieldAlign) : null)
                                         ?? WordAlign(headerStyle?.rowAlign)
                                         ?? (fc?.isNumeric == true ? JustificationValues.Right : (JustificationValues?)null);
-                                    var dataCell = new TableCell(CellParagraph(value, font, fc?.fontBold == true, align, "16"));
+                                    var dataCell = new TableCell(CellParagraph(value, font, fc?.fontBold == true || cond?.fontBold == true, align, "16"));
                                     StyleWordCell(dataCell, fill, headerStyle?.rowBorder, headerStyle?.rowBorderColor);
                                     dataRow.AppendChild(dataCell);
                                 }
@@ -5094,14 +5412,7 @@ namespace ReportBuilder.Web.Models
                         Table table = new Table();
                         TableProperties props = new TableProperties(new Justification() { Val = JustificationValues.Center },
                          new TableLayout() { Type = TableLayoutValues.Fixed },
-                         new TableBorders(
-                         new TopBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                         new BottomBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                         new LeftBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                         new RightBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                         new InsideHorizontalBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" },
-                         new InsideVerticalBorder { Val = new EnumValue<BorderValues>(BorderValues.Single), Size = 4, Color = "000000" }
-                         ));
+                         WordTableBorders(headerStyle));
 
                         // Append table properties
                         table.AppendChild<TableProperties>(props);
@@ -5123,10 +5434,10 @@ namespace ReportBuilder.Web.Models
                                 ?? (headerColumn?.fieldAlign != "Auto" ? WordAlign(headerColumn?.fieldAlign) : null)
                                 ?? WordAlign(headerStyle?.align);
                             RunProperties runProperties = new RunProperties(
-                                new Bold(),
                                 new DocumentFormat.OpenXml.Wordprocessing.Color() { Val = headerFont },
                                 new DocumentFormat.OpenXml.Wordprocessing.FontSize() { Val = "16" } // 8pt
                             );
+                            if (headerStyle?.bold != false || headerColumn?.headerFontBold == true) runProperties.PrependChild(new Bold());
                             Run run = new Run(runProperties, new Text(headerText));
                             ParagraphProperties paragraphProperties = new ParagraphProperties(
                                 new SpacingBetweenLines() { Before = "20", After = "20", Line = "220", LineRule = LineSpacingRuleValues.Auto },
@@ -5282,15 +5593,16 @@ namespace ReportBuilder.Web.Models
                                         subTotals[i] += Convert.ToDecimal(row[column.ColumnName]);
                                     }
                                 }
-                                var ownFill = WordHex(formatColumn?.backColor);
-                                var ownFont = WordHex(formatColumn?.fontColor);
+                                var cond = MatchFieldCondition(formatColumn, row[column.ColumnName]);
+                                var ownFill = WordHex(!string.IsNullOrEmpty(cond?.backColor) ? cond.backColor : formatColumn?.backColor);
+                                var ownFont = WordHex(!string.IsNullOrEmpty(cond?.fontColor) ? cond.fontColor : formatColumn?.fontColor);
                                 var cellFill = ownFill != null && ownFill != tableRowFill ? ownFill : ((altRow ? altRowFill : null) ?? tableRowFill);
                                 var cellFont = ownFont != null && ownFont != tableRowFont ? ownFont : ((altRow ? altRowFont : null) ?? tableRowFont);
                                 var cellAlign = (formatColumn?.fieldAlign != "Auto" ? WordAlign(formatColumn?.fieldAlign) : null)
                                     ?? WordAlign(headerStyle?.rowAlign)
                                     ?? (formatColumn?.isNumeric == true ? JustificationValues.Right : (JustificationValues?)null);
                                 RunProperties dataRunProps = new RunProperties();
-                                if (formatColumn?.fontBold == true) dataRunProps.Append(new Bold());
+                                if (formatColumn?.fontBold == true || cond?.fontBold == true) dataRunProps.Append(new Bold());
                                 if (cellFont != null) dataRunProps.Append(new DocumentFormat.OpenXml.Wordprocessing.Color() { Val = cellFont });
                                 dataRunProps.Append(new DocumentFormat.OpenXml.Wordprocessing.FontSize() { Val = "16" }); // 8pt
                                 Run run = new Run(dataRunProps, new Text(value));
@@ -6458,6 +6770,8 @@ namespace ReportBuilder.Web.Models
         private static string WordHex(string color)
         {
             if (string.IsNullOrWhiteSpace(color)) return null;
+            var rgb = Regex.Match(color, @"^\s*rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)");
+            if (rgb.Success) return string.Concat(Enumerable.Range(1, 3).Select(g => Math.Min(255, int.Parse(rgb.Groups[g].Value)).ToString("X2")));
             var c = color.Trim().TrimStart('#');
             if (c.Length == 3) c = string.Concat(c.Select(ch => new string(ch, 2)));
             return c.Length == 6 && c.All(Uri.IsHexDigit) ? c.ToUpperInvariant() : null;
@@ -6472,6 +6786,19 @@ namespace ReportBuilder.Web.Models
                 case "right": return JustificationValues.Right;
                 default: return null;
             }
+        }
+
+        private static TableBorders WordTableBorders(NestedBandStyle style)
+        {
+            var color = WordHex(style?.gridColor) ?? "000000";
+            var vertical = style?.gridVertical != false ? BorderValues.Single : BorderValues.Nil;
+            return new TableBorders(
+                new TopBorder { Val = BorderValues.Single, Size = 4, Color = color },
+                new LeftBorder { Val = vertical, Size = 4, Color = color },
+                new BottomBorder { Val = BorderValues.Single, Size = 4, Color = color },
+                new RightBorder { Val = vertical, Size = 4, Color = color },
+                new InsideHorizontalBorder { Val = BorderValues.Single, Size = 4, Color = color },
+                new InsideVerticalBorder { Val = vertical, Size = 4, Color = color });
         }
 
         private static void StyleWordCell(TableCell cell, string fill, string border, string borderColor)
@@ -6651,11 +6978,11 @@ namespace ReportBuilder.Web.Models
                 var exportId = ExportSessionStore.Save(exportSession.Settings);
 
                 var formData = new StringBuilder();
-                formData.AppendLine("<html><body>");
-                formData.AppendLine($"<form action=\"{printUrl}\" method=\"post\">");
+                formData.AppendLine("<html><head><meta charset=\"utf-8\"></head><body>"); // without a charset the form posts é as Latin-1 (%E9)
+                formData.AppendLine($"<form action=\"{printUrl}\" method=\"post\" accept-charset=\"UTF-8\">");
+                formData.AppendLine($"<input name=\"reportId\" value=\"{reportId}\" />");
                 formData.AppendLine($"<input name=\"reportSql\" value=\"{HttpUtility.HtmlEncode(reportSql)}\" />");
                 formData.AppendLine($"<input name=\"connectKey\" value=\"{HttpUtility.HtmlEncode(connectKey)}\" />");
-                formData.AppendLine($"<input name=\"reportId\" value=\"{reportId}\" />");
                 formData.AppendLine($"<input name=\"pageNumber\" value=\"{pageNumber}\" />");
                 formData.AppendLine($"<input name=\"pageSize\" value=\"{(isSubreport ? currentPageSize : 99999)}\" />");
                 formData.AppendLine($"<input name=\"userId\" value=\"{userId}\" />");
@@ -6681,6 +7008,7 @@ namespace ReportBuilder.Web.Models
                         await e.Request.RespondAsync(new ResponseData
                         {
                             Status = System.Net.HttpStatusCode.OK,
+                            ContentType = "text/html; charset=utf-8",
                             Body = formData.ToString()
                         });
 
@@ -6891,6 +7219,18 @@ namespace ReportBuilder.Web.Models
                     }
                     else
                     {
+                        // auto size: the first table can be narrow while a later one runs past the page, use the widest
+                        try
+                        {
+                            width = Math.Max(width, await page.EvaluateExpressionAsync<int>(@"(function () {
+                                var max = 0;
+                                document.querySelectorAll('table').forEach(function (t) {
+                                    if (t.getClientRects().length) max = Math.max(max, t.getBoundingClientRect().right);
+                                });
+                                return Math.ceil(max);
+                            })()"));
+                        }
+                        catch { }
                         if (width < 900)
                         {
                             pdfOptions.Format = PaperFormat.Letter;
@@ -6969,6 +7309,64 @@ namespace ReportBuilder.Web.Models
             }
         }
 
+        // Renders server-built HTML (matrix export) to PDF; only images may load from outside
+        public async static Task<byte[]> GetPdfFromHtml(string html, string pageSize, string pageOrientation)
+        {
+            IBrowser browser = null;
+            IPage page = null;
+            try
+            {
+                browser = await Puppeteer.LaunchAsync(await GetBrowserLaunchOptions(false));
+                page = await browser.NewPageAsync();
+                await page.SetRequestInterceptionAsync(true);
+                page.Request += async (sender, e) =>
+                {
+                    var url = e.Request.Url ?? "";
+                    if (url.StartsWith("data:") || url == "about:blank" || e.Request.ResourceType == ResourceType.Image)
+                        await e.Request.ContinueAsync();
+                    else
+                        await e.Request.AbortAsync();
+                };
+                await page.SetContentAsync(html, new NavigationOptions { WaitUntil = new[] { WaitUntilNavigation.Networkidle0 }, Timeout = 30000 });
+
+                var size = string.IsNullOrEmpty(pageSize) ? "LETTER" : pageSize.ToUpperInvariant();
+                var width = await page.EvaluateExpressionAsync<double>("Math.max.apply(null, Array.from(document.querySelectorAll('table')).map(function(t){ return t.scrollWidth; }).concat([0]))");
+                double MarginIn = 0.4;
+                double Usable(bool landscape) => (GetPaperFormatWidthInches(size, landscape) - MarginIn * 2) * 96.0;
+                // no orientation chosen: go landscape when the table doesn't fit portrait
+                bool isLandscape = string.IsNullOrEmpty(pageOrientation)
+                    ? width > Usable(false)
+                    : pageOrientation.ToUpperInvariant() == "LANDSCAPE";
+
+                PaperFormat format;
+                switch (size)
+                {
+                    case "A4": format = PaperFormat.A4; break;
+                    case "LEGAL": format = PaperFormat.Legal; break;
+                    case "A1": format = PaperFormat.A1; break;
+                    case "A2": format = PaperFormat.A2; break;
+                    case "A3": format = PaperFormat.A3; break;
+                    case "TABLOID": format = PaperFormat.Tabloid; break;
+                    default: format = PaperFormat.Letter; break;
+                }
+                var pdfOptions = new PdfOptions
+                {
+                    Format = format,
+                    Landscape = isLandscape,
+                    PrintBackground = true,
+                    MarginOptions = new MarginOptions { Top = "0.5in", Bottom = "0.5in", Left = "0.4in", Right = "0.4in" }
+                };
+                var usable = Usable(isLandscape);
+                if (width > usable && width > 0) pdfOptions.Scale = (decimal)Math.Max(0.1, usable / width);
+                await page.EmulateMediaTypeAsync(MediaType.Screen);
+                return await page.PdfDataAsync(pdfOptions);
+            }
+            finally
+            {
+                await SafeDisposeBrowserAsync(browser, page);
+            }
+        }
+
         private static double GetPaperFormatWidthInches(string format, bool landscape)
         {
             double w, h;
@@ -7038,35 +7436,52 @@ namespace ReportBuilder.Web.Models
                     mainPart.Document = new Document(new Body());
                     for (int i = 0; i < wordFiles.Count; i++)
                     {
-                        byte[] wordFile = wordFiles[i];
-                        using (MemoryStream tempStream = new MemoryStream(wordFile))
+                        using (MemoryStream tempStream = new MemoryStream(wordFiles[i]))
                         using (WordprocessingDocument tempDoc = WordprocessingDocument.Open(tempStream, false))
                         {
-                            // Copy each image part to the main document
-                            foreach (var imagePart in tempDoc.MainDocumentPart.ImageParts)
+                            var source = tempDoc.MainDocumentPart;
+                            if (i == 0)
                             {
-                                var newImagePart = mainPart.AddImagePart(imagePart.ContentType);
-                                newImagePart.FeedData(imagePart.GetStream());
-                                string newRelId = mainPart.GetIdOfPart(newImagePart);
-                                // Update references in the body to the new image part ID
-                                foreach (var drawing in tempDoc.MainDocumentPart.Document.Body.Descendants<Drawing>())
-                                {
-                                    var blip = drawing.Descendants<A.Blip>().FirstOrDefault();
-                                    if (blip != null && blip.Embed.HasValue)
-                                    {
-                                        blip.Embed = newRelId;
-                                    }
-                                }
+                                if (source.StyleDefinitionsPart != null) mainPart.AddPart(source.StyleDefinitionsPart);
+                                if (source.NumberingDefinitionsPart != null) mainPart.AddPart(source.NumberingDefinitionsPart);
                             }
-                            // Copy the document body elements
-                            Body tempBody = tempDoc.MainDocumentPart.Document.Body.CloneNode(true) as Body;
-                            foreach (var element in tempBody.Elements())
+
+                            // Images, embedded html (altChunk), headers and footers come along with new relationship ids
+                            var ids = new Dictionary<string, string>();
+                            foreach (var pair in source.Parts.ToList())
                             {
-                                mainPart.Document.Body.AppendChild(element.CloneNode(true));
+                                var part = pair.OpenXmlPart;
+                                if (part is ImagePart || part is AlternativeFormatImportPart || part is HeaderPart || part is FooterPart)
+                                    ids[pair.RelationshipId] = mainPart.GetIdOfPart(mainPart.AddPart(part));
                             }
-                            if (i < wordFiles.Count - 1)
+                            string Map(string id) => id != null && ids.TryGetValue(id, out var mapped) ? mapped : id;
+
+                            var body = source.Document.Body.CloneNode(true) as Body;
+                            foreach (var blip in body.Descendants<A.Blip>()) if (blip.Embed?.HasValue == true) blip.Embed = Map(blip.Embed.Value);
+                            foreach (var chunk in body.Descendants<AltChunk>()) if (chunk.Id?.HasValue == true) chunk.Id = Map(chunk.Id.Value);
+                            foreach (var header in body.Descendants<HeaderReference>()) if (header.Id?.HasValue == true) header.Id = Map(header.Id.Value);
+                            foreach (var footer in body.Descendants<FooterReference>()) if (footer.Id?.HasValue == true) footer.Id = Map(footer.Id.Value);
+
+                            // Each report keeps its own page setup: its section ends with a section break, the last one closes the body
+                            var sectPr = body.Elements<SectionProperties>().LastOrDefault();
+                            sectPr?.Remove();
+                            foreach (var element in body.Elements().ToList())
                             {
-                                mainPart.Document.Body.AppendChild(new Paragraph(new Run(new Break() { Type = BreakValues.Page })));
+                                element.Remove();
+                                mainPart.Document.Body.AppendChild(element);
+                            }
+                            bool last = i == wordFiles.Count - 1;
+                            if (sectPr == null)
+                            {
+                                if (!last) mainPart.Document.Body.AppendChild(new Paragraph(new Run(new Break() { Type = BreakValues.Page })));
+                            }
+                            else if (last)
+                            {
+                                mainPart.Document.Body.AppendChild(sectPr);
+                            }
+                            else
+                            {
+                                mainPart.Document.Body.AppendChild(new Paragraph(new ParagraphProperties(sectPr)));
                             }
                         }
                     }
@@ -7695,6 +8110,9 @@ namespace ReportBuilder.Web.Models
         public string altRowFontColor { get; set; }
         public string rowBackColor { get; set; }
         public string rowFontColor { get; set; }
+        // grid line color and vertical lines as drawn on screen
+        public string gridColor { get; set; }
+        public bool? gridVertical { get; set; }
 
         public static List<NestedBandStyle> Defaults() => new List<NestedBandStyle>
         {
@@ -8387,5 +8805,1162 @@ namespace ReportBuilder.Web.Models
                 }
             }
         }
+    }
+}
+
+namespace ReportBuilder.Web.Models
+{
+    // Matrix report: row fields x column fields with aggregated values, subtotals and grand totals.
+    // Every query result has the same layout: row fields, then column fields, then value fields.
+
+    public class MatrixLevelSql
+    {
+        public int rows { get; set; }
+        public int cols { get; set; }
+        public string sql { get; set; }
+    }
+
+    public class MatrixRunParameters
+    {
+        public string reportSql { get; set; }
+        public string connectKey { get; set; }
+        public int rowCount { get; set; }
+        public int colCount { get; set; }
+        public List<string> valueAggregates { get; set; } = new List<string>();
+        public List<MatrixLevelSql> levels { get; set; } = new List<MatrixLevelSql>();
+        public bool adminmode { get; set; }
+    }
+
+    public class MatrixHeaderNode
+    {
+        public int Id { get; set; }
+        public string Label { get; set; }
+        public string Value { get; set; }
+        public int Depth { get; set; }
+        public List<MatrixHeaderNode> Children { get; set; } = new List<MatrixHeaderNode>();
+        // [column node id][value index]; only on row nodes
+        public object[][] Cells { get; set; }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal string Key { get; set; } = "";
+        [System.Text.Json.Serialization.JsonIgnore]
+        internal DotNetReportDataRowItemModel Sample { get; set; }
+    }
+
+    public class MatrixResultModel
+    {
+        public List<string> RowFields { get; set; } = new List<string>();
+        public List<string> ColumnFields { get; set; } = new List<string>();
+        public List<string> ValueFields { get; set; } = new List<string>();
+        public MatrixHeaderNode Rows { get; set; }
+        public MatrixHeaderNode Columns { get; set; }
+        public int ColumnCount { get; set; }
+        public bool Truncated { get; set; }
+        public string Message { get; set; } = "";
+        public bool HasError { get; set; }
+        public string Exception { get; set; }
+        public string ReportSql { get; set; }
+    }
+
+    public static class MatrixBuilder
+    {
+        public const int MaxSourceRows = 20000;
+        public const int MaxColumnLeaves = 500;
+        const char Sep = '\u001f';
+
+        // Aggregates whose subtotals can be worked out from the finest rows; anything else needs a query per level
+        public static bool CanRollUp(string aggregate)
+        {
+            return aggregate == "Sum" || aggregate == "Count" || aggregate == "Max" || aggregate == "Min";
+        }
+
+        public static MatrixResultModel Build(DotNetReportDataModel main, int rowCount, int colCount, List<string> aggregates,
+            Dictionary<(int rows, int cols), DotNetReportDataModel> levels)
+        {
+            var result = new MatrixResultModel();
+            var columns = main?.Columns ?? new List<DotNetReportDataColumnModel>();
+            var valueCount = Math.Max(0, columns.Count - rowCount - colCount);
+            result.RowFields = columns.Take(rowCount).Select(c => c.ColumnName).ToList();
+            result.ColumnFields = columns.Skip(rowCount).Take(colCount).Select(c => c.ColumnName).ToList();
+            result.ValueFields = columns.Skip(rowCount + colCount).Select(c => c.ColumnName).ToList();
+
+            var rowRoot = new MatrixHeaderNode { Label = "Grand Total" };
+            var colRoot = new MatrixHeaderNode { Label = "Total" };
+            var rows = main?.Rows ?? new List<DotNetReportDataRowModel>();
+
+            // cell values by level and keys: "r|c|rowKey|colKey"
+            var cells = new Dictionary<string, object[]>();
+            foreach (var row in rows)
+            {
+                var items = row.Items;
+                var rowNode = AddPath(rowRoot, items, 0, rowCount);
+                var colNode = AddPath(colRoot, items, rowCount, colCount);
+                var values = items.Skip(rowCount + colCount).Take(valueCount).ToArray();
+                for (int r = 0; r <= rowCount; r++)
+                {
+                    var rk = KeyOf(items, 0, r);
+                    for (int c = 0; c <= colCount; c++)
+                    {
+                        var key = $"{r}|{c}|{rk}|{KeyOf(items, rowCount, c)}";
+                        if (r == rowCount && c == colCount)
+                        {
+                            cells[key] = values.Select(CellValue).ToArray();
+                            continue;
+                        }
+                        if (levels != null && levels.ContainsKey((r, c))) continue;
+                        cells.TryGetValue(key, out var acc);
+                        cells[key] = Accumulate(acc, values, aggregates, valueCount);
+                    }
+                }
+            }
+
+            // Subtotal levels that came from their own queries
+            if (levels != null)
+            {
+                foreach (var level in levels)
+                {
+                    int r = level.Key.rows, c = level.Key.cols;
+                    foreach (var row in level.Value?.Rows ?? new List<DotNetReportDataRowModel>())
+                    {
+                        var items = row.Items;
+                        var key = $"{r}|{c}|{KeyOf(items, 0, r)}|{KeyOf(items, r, c)}";
+                        cells[key] = items.Skip(r + c).Take(valueCount).Select(CellValue).ToArray();
+                    }
+                }
+            }
+
+            SortTree(rowRoot);
+            SortTree(colRoot);
+
+            var nextId = 0;
+            AssignIds(colRoot, ref nextId);
+            result.ColumnCount = nextId;
+            var leafCount = CountLeaves(colRoot);
+            if (leafCount > MaxColumnLeaves)
+            {
+                result.Truncated = true;
+                result.Message = $"There are {leafCount} column groups, which is too many to show. Move a field from Columns to Rows, or add a filter.";
+                colRoot.Children.Clear();
+                nextId = 0;
+                AssignIds(colRoot, ref nextId);
+                result.ColumnCount = nextId;
+            }
+
+            var colNodes = new List<MatrixHeaderNode>();
+            Flatten(colRoot, colNodes);
+            var rowId = 0;
+            FillCells(rowRoot, colNodes, cells, ref rowId);
+
+            result.Rows = rowRoot;
+            result.Columns = colRoot;
+            return result;
+        }
+
+        static MatrixHeaderNode AddPath(MatrixHeaderNode root, DotNetReportDataRowItemModel[] items, int start, int count)
+        {
+            var node = root;
+            for (int i = 0; i < count; i++)
+            {
+                var item = items[start + i];
+                var value = item?.Value ?? "";
+                var child = node.Children.FirstOrDefault(x => x.Value == value);
+                if (child == null)
+                {
+                    var label = !string.IsNullOrEmpty(item?.FormattedValue) ? item.FormattedValue : (!string.IsNullOrEmpty(item?.LabelValue) ? item.LabelValue : value);
+                    child = new MatrixHeaderNode
+                    {
+                        Value = value,
+                        Label = string.IsNullOrEmpty(label) ? "(Blank)" : label,
+                        Depth = i + 1,
+                        Key = (node.Key == "" && i == 0 ? "" : node.Key + Sep) + value,
+                        Sample = item
+                    };
+                    node.Children.Add(child);
+                }
+                node = child;
+            }
+            return node;
+        }
+
+        static string KeyOf(DotNetReportDataRowItemModel[] items, int start, int count)
+        {
+            return string.Join(Sep.ToString(), items.Skip(start).Take(count).Select(x => x?.Value ?? ""));
+        }
+
+        static object CellValue(DotNetReportDataRowItemModel item)
+        {
+            if (item == null) return null;
+            if (item.NumericValue.HasValue) return item.NumericValue.Value;
+            if (double.TryParse(item.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var d)) return d;
+            return string.IsNullOrEmpty(item.Value) ? null : item.Value;
+        }
+
+        static object[] Accumulate(object[] acc, DotNetReportDataRowItemModel[] values, List<string> aggregates, int valueCount)
+        {
+            acc = acc ?? new object[valueCount];
+            for (int v = 0; v < valueCount; v++)
+            {
+                var agg = v < aggregates.Count ? aggregates[v] : "Sum";
+                var value = CellValue(v < values.Length ? values[v] : null);
+                if (value == null || !CanRollUp(agg)) continue;
+                var current = acc[v];
+                if (current == null) { acc[v] = value; continue; }
+                if (agg == "Sum" || agg == "Count")
+                {
+                    if (current is double a && value is double b) acc[v] = a + b;
+                }
+                else
+                {
+                    var cmp = Compare(current, value);
+                    if ((agg == "Max" && cmp < 0) || (agg == "Min" && cmp > 0)) acc[v] = value;
+                }
+            }
+            return acc;
+        }
+
+        static int Compare(object a, object b)
+        {
+            if (a is double x && b is double y) return x.CompareTo(y);
+            if (DateTime.TryParse(a?.ToString(), out var da) && DateTime.TryParse(b?.ToString(), out var db)) return da.CompareTo(db);
+            return string.Compare(a?.ToString(), b?.ToString(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        static readonly string[] Months = System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.MonthNames;
+        static readonly string[] ShortMonths = System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.AbbreviatedMonthNames;
+
+        static int MonthIndex(string s)
+        {
+            var i = Array.FindIndex(Months, m => m != "" && string.Equals(m, s, StringComparison.OrdinalIgnoreCase));
+            if (i < 0) i = Array.FindIndex(ShortMonths, m => m != "" && string.Equals(m, s, StringComparison.OrdinalIgnoreCase));
+            return i;
+        }
+
+        static void SortTree(MatrixHeaderNode node)
+        {
+            if (node.Children.Count == 0) return;
+            // blanks don't decide the order (so months still sort as months) and always go last
+            var values = node.Children.Select(x => x.Value).Where(v => !string.IsNullOrEmpty(v)).ToList();
+            Comparison<MatrixHeaderNode> compareValues;
+            var invariant = System.Globalization.CultureInfo.InvariantCulture;
+            if (values.Count > 0 && values.All(v => double.TryParse(v, System.Globalization.NumberStyles.Any, invariant, out _)))
+                compareValues = (a, b) => double.Parse(a.Value, invariant).CompareTo(double.Parse(b.Value, invariant));
+            else if (values.Count > 0 && values.All(v => MonthIndex(v.Trim()) >= 0))
+                compareValues = (a, b) => MonthIndex(a.Value.Trim()).CompareTo(MonthIndex(b.Value.Trim()));
+            else if (values.Count > 0 && values.All(v => DateTime.TryParse(v, out _)))
+                compareValues = (a, b) => DateTime.Parse(a.Value).CompareTo(DateTime.Parse(b.Value));
+            else
+                compareValues = (a, b) => string.Compare(a.Value, b.Value, StringComparison.OrdinalIgnoreCase);
+            node.Children.Sort((a, b) =>
+            {
+                bool blankA = string.IsNullOrEmpty(a.Value), blankB = string.IsNullOrEmpty(b.Value);
+                if (blankA || blankB) return blankA == blankB ? 0 : (blankA ? 1 : -1);
+                return compareValues(a, b);
+            });
+            foreach (var child in node.Children) SortTree(child);
+        }
+
+        static void AssignIds(MatrixHeaderNode node, ref int nextId)
+        {
+            node.Id = nextId++;
+            foreach (var child in node.Children) AssignIds(child, ref nextId);
+        }
+
+        static int CountLeaves(MatrixHeaderNode node)
+        {
+            return node.Children.Count == 0 ? 1 : node.Children.Sum(CountLeaves);
+        }
+
+        static void Flatten(MatrixHeaderNode node, List<MatrixHeaderNode> list)
+        {
+            list.Add(node);
+            foreach (var child in node.Children) Flatten(child, list);
+        }
+
+        static void FillCells(MatrixHeaderNode rowNode, List<MatrixHeaderNode> colNodes, Dictionary<string, object[]> cells, ref int rowId)
+        {
+            rowNode.Id = rowId++;
+            rowNode.Cells = new object[colNodes.Count][];
+            foreach (var col in colNodes)
+            {
+                cells.TryGetValue($"{rowNode.Depth}|{col.Depth}|{rowNode.Key}|{col.Key}", out var values);
+                rowNode.Cells[col.Id] = values;
+            }
+            foreach (var child in rowNode.Children) FillCells(child, colNodes, cells, ref rowId);
+        }
+    }
+}
+
+namespace ReportBuilder.Web.Models
+{
+    // Matrix export: the browser sends the table as it builds it on screen, the server renders the file.
+
+    public class MatrixExportStyle
+    {
+        public string Color { get; set; }
+        public string BackgroundColor { get; set; }
+        public string FontWeight { get; set; }
+        public string TextAlign { get; set; }
+    }
+
+    public class MatrixExportHeader
+    {
+        public string Label { get; set; }
+        public int Colspan { get; set; } = 1;
+        public int Rowspan { get; set; } = 1;
+        public bool IsTotal { get; set; }
+        public bool IsGrandTotal { get; set; }
+        public MatrixExportStyle Style { get; set; }
+    }
+
+    public class MatrixExportCell
+    {
+        public string Text { get; set; }
+        public double? Value { get; set; }
+        public bool IsTotal { get; set; }
+        public MatrixExportStyle Style { get; set; }
+    }
+
+    public class MatrixExportRow
+    {
+        public string Label { get; set; }
+        public int Depth { get; set; }
+        public bool IsSubtotal { get; set; }
+        public bool IsGrandTotal { get; set; }
+        public MatrixExportStyle LabelStyle { get; set; }
+        public List<MatrixExportCell> Cells { get; set; } = new List<MatrixExportCell>();
+    }
+
+    public class MatrixExportModel
+    {
+        public string RowHeader { get; set; }
+        public string ValueCaption { get; set; }
+        public MatrixExportStyle RowHeaderStyle { get; set; }
+        public List<List<MatrixExportHeader>> HeaderRows { get; set; } = new List<List<MatrixExportHeader>>();
+        public List<MatrixExportHeader> ValueHeaders { get; set; } = new List<MatrixExportHeader>();
+        public List<MatrixExportRow> Rows { get; set; } = new List<MatrixExportRow>();
+        public int ValueCount { get; set; } = 1;
+        public List<string> ValueFormats { get; set; } = new List<string>();
+        // aggregate per value; Sum/Count/Min/Max totals become Excel formulas
+        public List<string> ValueAggregates { get; set; } = new List<string>();
+        public List<string> RowFieldLabels { get; set; } = new List<string>();
+
+        public int HeaderRowCount => Math.Max(1, HeaderRows.Count + (ValueHeaders.Count > 0 ? 1 : 0));
+        public int ColumnCount => Rows.Count > 0 ? Rows.Max(r => r.Cells.Count) : ValueHeaders.Count;
+    }
+
+    // A matrix field as saved with the report, so the table can be built without the browser (scheduled exports)
+    public class MatrixFieldInfo
+    {
+        public string Name { get; set; }
+        public string Label { get; set; }
+        public string Role { get; set; }
+        public string Aggregate { get; set; }
+        public string FieldFormat { get; set; }
+        public int? DecimalPlaces { get; set; }
+        public string CurrencySymbol { get; set; }
+        public string FontColor { get; set; }
+        public string BackColor { get; set; }
+        public bool FontBold { get; set; }
+        public string HeaderFontColor { get; set; }
+        public string HeaderBackColor { get; set; }
+        public bool HeaderFontBold { get; set; }
+        public string FieldAlign { get; set; }
+        public List<FieldConditionFormat> Conditions { get; set; }
+    }
+
+    // Server copy of the browser's matrix view (buildMatrixView, fully expanded) for scheduled exports
+    public static class MatrixScheduledView
+    {
+        static readonly string[] CurrencySymbols = { "€", "£", "₹", "Rs" };
+        static readonly string[] DecimalFormats = { "Number", "Decimal", "Currency", "Percentage" };
+
+        static string S(JToken t) => t == null || t.Type == JTokenType.Null ? null : t.ToString();
+        static string Nz(string s) => string.IsNullOrWhiteSpace(s) ? null : s;
+        static bool B(JToken t) => t != null && t.Type == JTokenType.Boolean && t.Value<bool>();
+
+        public static List<MatrixFieldInfo> FieldsFromColumns(JArray columns)
+        {
+            var fields = new List<MatrixFieldInfo>();
+            foreach (var c in columns ?? new JArray())
+            {
+                JToken fs = null;
+                try { fs = c["fieldSettings"]?.Type == JTokenType.String ? JToken.Parse(S(c["fieldSettings"]) ?? "{}") : c["fieldSettings"]; } catch { }
+                if (fs != null && fs.Type != JTokenType.Object) fs = null;
+                fields.Add(new MatrixFieldInfo
+                {
+                    Name = S(c["fieldName"]),
+                    Label = Nz(S(c["fieldLabel"])) ?? S(c["fieldName"]),
+                    Role = S(fs?["matrixRole"]) ?? "",
+                    Aggregate = Nz(S(fs?["matrixAgg"])) ?? S(c["aggregateFunction"]),
+                    FieldFormat = S(c["fieldFormat"]),
+                    DecimalPlaces = int.TryParse(S(c["decimalPlaces"]), out var dp) ? dp : (int?)null,
+                    CurrencySymbol = S(fs?["currencyFormat"]),
+                    FontColor = S(c["fontColor"]),
+                    BackColor = S(c["backColor"]),
+                    FontBold = B(c["fontBold"]),
+                    HeaderFontColor = S(c["headerFontColor"]),
+                    HeaderBackColor = S(c["headerBackColor"]),
+                    HeaderFontBold = B(c["headerFontBold"]),
+                    FieldAlign = S(c["fieldAlign"]),
+                    Conditions = FieldConditionListConverter.Parse(c["fieldConditionVal"])
+                });
+            }
+            return fields;
+        }
+
+        // Runs the report's grouped query (and subtotal level queries) and lays the matrix out like the screen does
+        public static async Task<MatrixExportModel> BuildAsync(string reportSql, string connectKey, List<MatrixLevelSql> levelSqls, JArray columns, string reportSettings, NestedBandStyle table)
+        {
+            var fields = FieldsFromColumns(columns);
+            var rowFields = fields.Where(f => f.Role == "row").ToList();
+            var colFields = fields.Where(f => f.Role == "column").ToList();
+            var valueFields = fields.Where(f => f.Role == "value").ToList();
+            if (valueFields.Count == 0) throw new Exception("The matrix report has no fields in Values");
+
+            var main = await DotNetReportHelper.GetReportData(reportSql, connectKey);
+            var levels = new Dictionary<(int rows, int cols), DotNetReportDataModel>();
+            foreach (var level in levelSqls ?? new List<MatrixLevelSql>())
+                levels[(level.rows, level.cols)] = await DotNetReportHelper.GetReportData(level.sql, connectKey);
+
+            var result = MatrixBuilder.Build(main, rowFields.Count, colFields.Count, valueFields.Select(v => v.Aggregate).ToList(), levels);
+            return FromResult(result, rowFields, colFields, valueFields, reportSettings, table);
+        }
+
+        public static string FormatValue(MatrixFieldInfo field, object value)
+        {
+            if (value == null) return "";
+            if (!(value is double v)) return value.ToString();
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            string Fixed(int places) => v.ToString("#,##0" + (places > 0 ? "." + new string('0', places) : ""), inv);
+            var ff = field?.FieldFormat ?? "";
+            var agg = field?.Aggregate ?? "";
+            string text;
+            if (DecimalFormats.Contains(ff)) text = Fixed(field.DecimalPlaces ?? 2);
+            else if (agg == "Count" || agg == "Count Distinct" || v == Math.Floor(v)) text = v.ToString("#,##0.###", inv);
+            else text = Fixed(field?.DecimalPlaces ?? 2);
+            if (ff == "Percentage") text += "%";
+            if (ff == "Currency") text = (CurrencySymbols.Contains(field.CurrencySymbol) ? field.CurrencySymbol : "$") + text;
+            return text;
+        }
+
+        public static string ExcelFormat(MatrixFieldInfo field)
+        {
+            if (field == null) return "#,##0.##";
+            var places = field.DecimalPlaces ?? (field.Aggregate == "Count" || field.Aggregate == "Count Distinct" ? 0 : 2);
+            var fmt = "#,##0" + (places > 0 ? "." + new string('0', places) : "");
+            if (field.FieldFormat == "Percentage") fmt += "\"%\"";
+            if (field.FieldFormat == "Currency") fmt = "\"" + (CurrencySymbols.Contains(field.CurrencySymbol) ? field.CurrencySymbol : "$") + "\"" + fmt;
+            return fmt;
+        }
+
+        public static MatrixExportModel FromResult(MatrixResultModel result, List<MatrixFieldInfo> rowFields, List<MatrixFieldInfo> colFields, List<MatrixFieldInfo> valueFields, string reportSettings, NestedBandStyle table)
+        {
+            // Report Settings matrix options; anything not saved as false is on
+            JToken saved = null;
+            try { saved = string.IsNullOrEmpty(reportSettings) ? null : JObject.Parse(reportSettings)["matrixOptions"]; } catch { }
+            bool Opt(string key) => !(saved?[key]?.Type == JTokenType.Boolean && !saved[key].Value<bool>());
+            bool rowSubtotals = Opt("rowSubtotals"), columnSubtotals = Opt("columnSubtotals"), rowGrandTotal = Opt("rowGrandTotal"), columnGrandTotal = Opt("columnGrandTotal");
+
+            var resultValues = result.ValueFields ?? new List<string>();
+            int valueCount = Math.Max(1, resultValues.Count);
+            int colDepth = (result.ColumnFields ?? new List<string>()).Count;
+            bool showValueRow = valueCount > 1 || colDepth == 0;
+            MatrixFieldInfo At(List<MatrixFieldInfo> list, int i) => i >= 0 && i < list.Count ? list[i] : null;
+            string Label(MatrixFieldInfo f, string fallback) => Nz(f?.Label) ?? fallback ?? "";
+            string Align(string a) => !string.IsNullOrEmpty(a) && a != "Auto" ? a.ToLowerInvariant() : null;
+
+            // Report Settings (header and row styles) first, then each field's own options on top
+            MatrixExportStyle StyleOf(MatrixFieldInfo field, bool header, int rowIndex)
+            {
+                var s = new MatrixExportStyle();
+                if (header)
+                {
+                    s.Color = Nz(table?.fontColor);
+                    s.BackgroundColor = Nz(table?.backColor);
+                    if (table?.bold == true) s.FontWeight = "bold";
+                    s.TextAlign = Align(table?.align);
+                }
+                else if (rowIndex >= 0)
+                {
+                    bool alt = rowIndex % 2 == 1;
+                    s.BackgroundColor = (alt ? Nz(table?.altRowBackColor) : null) ?? Nz(table?.rowBackColor);
+                    s.Color = (alt ? Nz(table?.altRowFontColor) : null) ?? Nz(table?.rowFontColor);
+                    s.TextAlign = Align(table?.rowAlign);
+                }
+                if (field == null) return s;
+                var color = header ? field.HeaderFontColor : field.FontColor;
+                var back = header ? field.HeaderBackColor : field.BackColor;
+                if (Nz(color) != null) s.Color = color;
+                if (Nz(back) != null) s.BackgroundColor = back;
+                if (header ? field.HeaderFontBold : field.FontBold) s.FontWeight = "bold";
+                if (!header && Align(field.FieldAlign) != null) s.TextAlign = Align(field.FieldAlign);
+                return s;
+            }
+
+            // Display columns: data columns, each group followed by its total, then the grand total
+            bool ShowColTotal(MatrixHeaderNode node) => node.Depth > 0 ? columnSubtotals : columnGrandTotal;
+            var displayCols = new List<(MatrixHeaderNode node, bool isTotal)>();
+            void WalkCols(MatrixHeaderNode node)
+            {
+                if (node.Children.Count == 0) { displayCols.Add((node, node.Depth < colDepth)); return; }
+                foreach (var child in node.Children) WalkCols(child);
+                if (ShowColTotal(node)) displayCols.Add((node, true));
+            }
+            WalkCols(result.Columns);
+
+            int CountDisplay(MatrixHeaderNode node) => node.Children.Count == 0 ? 1 : node.Children.Sum(CountDisplay) + (ShowColTotal(node) ? 1 : 0);
+            var headerRows = Enumerable.Range(0, colDepth).Select(_ => new List<MatrixExportHeader>()).ToList();
+            MatrixExportHeader Header(string label, int colspan, int rowspan, bool isTotal, int depth) =>
+                new MatrixExportHeader { Label = label, Colspan = colspan, Rowspan = rowspan, IsTotal = isTotal, Style = StyleOf(At(colFields, depth - 1), true, 0) };
+            void Emit(MatrixHeaderNode node)
+            {
+                int d = node.Depth;
+                if (node.Children.Count == 0) { headerRows[d - 1].Add(Header(node.Label, valueCount, 1, false, d)); return; }
+                headerRows[d - 1].Add(Header(node.Label, (CountDisplay(node) - (ShowColTotal(node) ? 1 : 0)) * valueCount, 1, false, d));
+                foreach (var child in node.Children) Emit(child);
+                if (ShowColTotal(node)) headerRows[d - 1].Add(Header(node.Label + " Total", valueCount, colDepth - d + 1, true, d));
+            }
+            if (colDepth > 0)
+            {
+                foreach (var child in result.Columns.Children) Emit(child);
+                if (columnGrandTotal) { var grand = Header("Total", valueCount, colDepth, true, 1); grand.IsGrandTotal = true; headerRows[0].Add(grand); }
+            }
+
+            var valueHeaders = new List<MatrixExportHeader>();
+            if (showValueRow)
+            {
+                var names = resultValues.Count > 0 ? resultValues : new List<string> { "" };
+                foreach (var col in displayCols)
+                    for (int vi = 0; vi < names.Count; vi++)
+                        valueHeaders.Add(new MatrixExportHeader { Label = Label(At(valueFields, vi), names[vi]), IsTotal = col.isTotal, Style = StyleOf(At(valueFields, vi), true, 0) });
+            }
+
+            object CellValue(MatrixHeaderNode node, int colId, int vi)
+            {
+                var cell = node.Cells != null && colId < node.Cells.Length ? node.Cells[colId] : null;
+                return cell != null && vi < cell.Length ? cell[vi] : null;
+            }
+            void ApplyConditions(MatrixExportStyle style, MatrixFieldInfo field, object raw)
+            {
+                foreach (var rule in field?.Conditions ?? new List<FieldConditionFormat>())
+                {
+                    if (DotNetReportHelper.MatchFieldCondition(new ReportHeaderColumn { fieldConditionVal = new List<FieldConditionFormat> { rule } }, raw) == null) continue;
+                    if (Nz(rule.backColor) != null) style.BackgroundColor = rule.backColor;
+                    if (Nz(rule.fontColor) != null) style.Color = rule.fontColor;
+                    if (rule.fontBold == true) style.FontWeight = "bold";
+                }
+            }
+
+            var rows = new List<MatrixExportRow>();
+            void WalkRows(MatrixHeaderNode node)
+            {
+                foreach (var child in node.Children)
+                {
+                    bool hasChildren = child.Children.Count > 0;
+                    int rowIndex = rows.Count;
+                    var row = new MatrixExportRow { Label = child.Label, Depth = child.Depth, IsSubtotal = hasChildren, LabelStyle = StyleOf(At(rowFields, child.Depth - 1), false, rowIndex) };
+                    foreach (var col in displayCols)
+                        for (int vi = 0; vi < valueCount; vi++)
+                        {
+                            var field = At(valueFields, vi);
+                            var raw = CellValue(child, col.node.Id, vi);
+                            var style = StyleOf(field, false, rowIndex);
+                            // rules apply to the data cells, not subtotals or totals
+                            if (!hasChildren && !col.isTotal) ApplyConditions(style, field, raw);
+                            bool hide = hasChildren && !rowSubtotals;
+                            row.Cells.Add(new MatrixExportCell { Text = hide ? "" : FormatValue(field, raw), Value = hide ? null : raw as double?, IsTotal = col.isTotal, Style = style });
+                        }
+                    rows.Add(row);
+                    if (hasChildren) WalkRows(child);
+                }
+            }
+            WalkRows(result.Rows);
+            if (rowGrandTotal)
+            {
+                var total = new MatrixExportRow { Label = "Grand Total", Depth = 0, IsGrandTotal = true, LabelStyle = new MatrixExportStyle() };
+                foreach (var col in displayCols)
+                    for (int vi = 0; vi < valueCount; vi++)
+                    {
+                        var raw = CellValue(result.Rows, col.node.Id, vi);
+                        total.Cells.Add(new MatrixExportCell { Text = FormatValue(At(valueFields, vi), raw), Value = raw as double?, IsTotal = true, Style = StyleOf(At(valueFields, vi), false, -1) });
+                    }
+                rows.Add(total);
+            }
+
+            var rowFieldLabels = (result.RowFields ?? new List<string>()).Select((name, i) => Label(At(rowFields, i), name)).ToList();
+            return new MatrixExportModel
+            {
+                RowHeader = string.Join(" / ", rowFieldLabels),
+                // with one value field there's no value header row, so its label goes in the corner
+                ValueCaption = showValueRow ? "" : Label(At(valueFields, 0), resultValues.FirstOrDefault()),
+                RowHeaderStyle = StyleOf(At(rowFields, 0), true, 0),
+                HeaderRows = headerRows,
+                ValueHeaders = valueHeaders,
+                Rows = rows,
+                ValueCount = valueCount,
+                ValueFormats = Enumerable.Range(0, valueCount).Select(vi => ExcelFormat(At(valueFields, vi))).ToList(),
+                ValueAggregates = Enumerable.Range(0, valueCount).Select(vi => At(valueFields, vi)?.Aggregate ?? "").ToList(),
+                RowFieldLabels = rowFieldLabels
+            };
+        }
+    }
+
+    public static class MatrixExporter
+    {
+        private const string HeaderBack = "#f6f8fa", TotalBack = "#f1f4f8", SubtotalBack = "#fafbfc", GrandBack = "#eef2f7", BorderColor = "#c9ced6";
+
+        private static readonly Regex SafeColor = new Regex(@"^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,30}|rgba?\(\s*[\d.]+%?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?\s*(,\s*[\d.]+\s*)?\))$", RegexOptions.Compiled);
+
+        private static string Color(string c) => !string.IsNullOrWhiteSpace(c) && SafeColor.IsMatch(c.Trim()) ? c.Trim() : null;
+        private static bool IsBold(string w) => w == "bold" || w == "bolder" || (int.TryParse(w, out var n) && n >= 600);
+        private static string Align(string a) => a == "left" || a == "center" || a == "right" ? a : null;
+
+        // Header grid: places every header cell on (row, column), honoring colspan and rowspan
+        private static List<(int row, int col, MatrixExportHeader h)> PlaceHeaders(MatrixExportModel m)
+        {
+            var placed = new List<(int, int, MatrixExportHeader)>();
+            var used = new HashSet<(int, int)>();
+            var rows = new List<List<MatrixExportHeader>>(m.HeaderRows);
+            if (m.ValueHeaders.Count > 0) rows.Add(m.ValueHeaders);
+            for (int r = 0; r < rows.Count; r++)
+            {
+                int c = 0;
+                foreach (var h in rows[r])
+                {
+                    while (used.Contains((r, c))) c++;
+                    int cs = Math.Max(1, h.Colspan), rs = Math.Max(1, h.Rowspan);
+                    for (int i = 0; i < rs; i++) for (int j = 0; j < cs; j++) used.Add((r + i, c + j));
+                    placed.Add((r, c, h));
+                    c += cs;
+                }
+            }
+            return placed;
+        }
+
+        #region HTML (PDF and Word)
+
+        private static string Css(MatrixExportStyle s, string back, bool bold, string align, string extra = "")
+        {
+            var color = Color(s?.Color);
+            var bg = Color(s?.BackgroundColor) ?? back;
+            if (s != null && IsBold(s.FontWeight)) bold = true;
+            align = Align(s?.TextAlign) ?? align;
+            var css = new StringBuilder($"border:1px solid {BorderColor};padding:3px 6px;white-space:nowrap;");
+            if (bg != null) css.Append($"background-color:{bg};");
+            if (color != null) css.Append($"color:{color};");
+            if (bold) css.Append("font-weight:bold;");
+            if (align != null) css.Append($"text-align:{align};");
+            css.Append(extra);
+            return css.ToString();
+        }
+
+        public static string ToHtml(MatrixExportModel m, bool forWord) => ToHtml(m, forWord, 0, m.ColumnCount, null, null, 0, m.Rows.Count);
+
+        // One table for columns [from, to) and rows [rowFrom, rowTo); Word gets a fixed font size and column widths so it doesn't break words
+        private static string ToHtml(MatrixExportModel m, bool forWord, int from, int to, double? fontPt, double[] widthsPt, int rowFrom, int rowTo)
+        {
+            string E(string t) => HttpUtility.HtmlEncode(HttpUtility.HtmlDecode(t ?? ""));
+            string Pt(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "pt";
+            string font = fontPt.HasValue ? $"font-size:{Pt(fontPt.Value)};" : "";
+            // Word gives bare cell text the Normal paragraph spacing and size, so wrap it in a zero-margin paragraph
+            string Cell(string html) => forWord ? $"<p style=\"margin:0;line-height:normal;{(fontPt.HasValue ? font : "font-size:9pt;")}\">{html}</p>" : html;
+            string W(int col) => widthsPt != null ? $"width:{Pt(widthsPt[col + 1])};" : "";
+            string Span(int col, int span) => widthsPt != null ? $"width:{Pt(Enumerable.Range(col, span).Sum(c => widthsPt[c + 1]))};" : "";
+
+            var sb = new StringBuilder();
+            var tableWidth = widthsPt != null ? $"width:{Pt(widthsPt[0] + Enumerable.Range(from, to - from).Sum(c => widthsPt[c + 1]))};table-layout:fixed;" : "";
+            sb.Append($"<table style=\"border-collapse:collapse;{tableWidth}font-size:{(fontPt.HasValue ? Pt(fontPt.Value) : forWord ? "9pt" : "11px")};\" cellspacing=\"0\" cellpadding=\"0\" border=\"1\">");
+            sb.Append("<thead>");
+            bool valueRow = m.ValueHeaders.Count > 0;
+            int headerRowCount = m.HeaderRows.Count + (valueRow ? 1 : 0);
+            var placed = PlaceHeaders(m);
+            for (int r = 0; r < Math.Max(1, headerRowCount); r++)
+            {
+                sb.Append("<tr>");
+                if (r == 0)
+                {
+                    sb.Append($"<th rowspan=\"{Math.Max(1, headerRowCount)}\" style=\"{Css(m.RowHeaderStyle, HeaderBack, true, "left", "vertical-align:middle;" + font + (widthsPt != null ? $"width:{Pt(widthsPt[0])};" : ""))}\">{E(m.RowHeader)}");
+                    if (!string.IsNullOrEmpty(m.ValueCaption)) sb.Append($"<br/><span style=\"font-weight:normal;color:#6c757d;\">{E(m.ValueCaption)}</span>");
+                    sb.Append("</th>");
+                }
+                bool isValueRow = valueRow && r == headerRowCount - 1;
+                // header cells cut to this column range; a group split across tables keeps its label in each
+                foreach (var (row, col, h) in placed.Where(p => p.row == r).OrderBy(p => p.col))
+                {
+                    int start = Math.Max(col, from), end = Math.Min(col + Math.Max(1, h.Colspan), to);
+                    if (end <= start) continue;
+                    var back = h.IsTotal ? TotalBack : HeaderBack;
+                    sb.Append($"<th colspan=\"{end - start}\" rowspan=\"{Math.Max(1, h.Rowspan)}\" style=\"{Css(h.Style, back, true, isValueRow ? "right" : "center", "vertical-align:middle;" + font + Span(start, end - start))}\">{Cell(E(h.Label))}</th>");
+                }
+                sb.Append("</tr>");
+            }
+            sb.Append("</thead><tbody>");
+            foreach (var row in m.Rows.Skip(rowFrom).Take(rowTo - rowFrom))
+            {
+                string rowBack = row.IsGrandTotal ? GrandBack : row.IsSubtotal ? SubtotalBack : null;
+                bool rowBold = row.IsGrandTotal || row.IsSubtotal;
+                string topBorder = row.IsGrandTotal ? "border-top:2px solid #adb5bd;" : "";
+                int indent = Math.Max(row.Depth - 1, 0);
+                var label = forWord ? string.Concat(Enumerable.Repeat("&nbsp;&nbsp;&nbsp;&nbsp;", indent)) + E(row.Label) : E(row.Label);
+                var pad = forWord ? "" : $"padding-left:{indent * 16 + 6}px;";
+                sb.Append("<tr>");
+                sb.Append($"<td style=\"{Css(row.LabelStyle, rowBack, rowBold, "left", pad + topBorder + font + (widthsPt != null ? $"width:{Pt(widthsPt[0])};" : ""))}\">{Cell(label)}</td>");
+                for (int i = from; i < to && i < row.Cells.Count; i++)
+                {
+                    var cell = row.Cells[i];
+                    var back = rowBack ?? (cell.IsTotal ? TotalBack : null);
+                    sb.Append($"<td style=\"{Css(cell.Style, back, rowBold || cell.IsTotal, "right", topBorder + font + W(i))}\">{Cell(E(cell.Text))}</td>");
+                }
+                sb.Append("</tr>");
+            }
+            sb.Append("</tbody></table>");
+            return sb.ToString();
+        }
+
+        private static double PageWidthIn(string size, bool landscape)
+        {
+            switch ((size ?? "").ToUpperInvariant())
+            {
+                case "LEGAL": return landscape ? 14 : 8.5;
+                case "A4": return landscape ? 11.69 : 8.27;
+                case "A3": return landscape ? 16.54 : 11.69;
+                case "TABLOID": return landscape ? 17 : 11;
+                default: return landscape ? 11 : 8.5;
+            }
+        }
+
+        // Rough text width in characters: headers can wrap at spaces, values can't
+        private static (double label, double[] cols) MeasureChars(MatrixExportModel m)
+        {
+            double LongestWord(string s) => string.IsNullOrEmpty(s) ? 0 : s.Split(new[] { ' ', '/', '-' }, StringSplitOptions.RemoveEmptyEntries).Select(w => (double)w.Length).DefaultIfEmpty(0).Max();
+            int n = m.ColumnCount;
+            var cols = new double[n];
+            foreach (var (row, col, h) in PlaceHeaders(m))
+            {
+                int span = Math.Max(1, h.Colspan);
+                var need = LongestWord(h.Label) / span;
+                for (int j = col; j < col + span && j < n; j++) cols[j] = Math.Max(cols[j], need);
+            }
+            foreach (var r in m.Rows)
+                for (int i = 0; i < r.Cells.Count && i < n; i++)
+                    cols[i] = Math.Max(cols[i], (r.Cells[i].Text ?? "").Length);
+            double label = new[] { LongestWord(m.RowHeader), LongestWord(m.ValueCaption) }
+                .Concat(m.Rows.Select(r => Math.Min((r.Label ?? "").Length, Math.Max(LongestWord(r.Label), 22)) + Math.Max(0, r.Depth - 1) * 2.0))
+                .DefaultIfEmpty(8).Max();
+            return (Math.Max(label, 6), cols.Select(c => Math.Max(c, 3)).ToArray());
+        }
+
+        private static double PageHeightIn(string size, bool landscape)
+        {
+            switch ((size ?? "").ToUpperInvariant())
+            {
+                case "LEGAL": return landscape ? 8.5 : 14;
+                case "A4": return landscape ? 8.27 : 11.69;
+                case "A3": return landscape ? 11.69 : 16.54;
+                case "TABLOID": return landscape ? 11 : 17;
+                default: return landscape ? 8.5 : 11;
+            }
+        }
+
+        // Word can't shrink a table to the page: pick a font for the chosen page, then split columns across pages if still too wide
+        public static (string orientation, string html) ToWordHtml(MatrixExportModel m, string pageSize, string pageOrientation)
+        {
+            var (labelChars, colChars) = MeasureChars(m);
+            // with no page size the Word export uses its default landscape page
+            bool sizeChosen = !string.IsNullOrEmpty(pageSize);
+            var orientations = !string.IsNullOrEmpty(pageOrientation) ? new[] { pageOrientation.ToUpperInvariant() == "LANDSCAPE" }
+                : sizeChosen ? new[] { false, true } : new[] { true };
+            string size = sizeChosen ? pageSize : "A4";
+            double[] Widths(double f) => new[] { labelChars }.Concat(colChars).Select(c => c * f * 0.6 + 10).ToArray();
+            double Usable(bool landscape) => (PageWidthIn(size, landscape) - 2.0) * 72;
+
+            foreach (var font in new[] { 9.0, 8.0, 7.0, 6.0 })
+                foreach (var landscape in orientations)
+                {
+                    var w = Widths(font);
+                    if (w.Sum() <= Usable(landscape))
+                        return (landscape ? "LANDSCAPE" : "PORTRAIT", ToHtml(m, true, 0, m.ColumnCount, font, w, 0, m.Rows.Count));
+                }
+
+            // still too wide: column chunks of whole value groups
+            bool wide = orientations.Last();
+            const double chunkFont = 7.0;
+            var widths = Widths(chunkFont);
+            double usable = Usable(wide);
+            int group = Math.Max(1, m.ValueCount), total = m.ColumnCount;
+            var chunks = new List<(int from, int to)>();
+            for (int startCol = 0; startCol < total;)
+            {
+                int endCol = startCol;
+                double used = widths[0];
+                while (endCol < total)
+                {
+                    int next = Math.Min(total, endCol + group);
+                    double add = Enumerable.Range(endCol, next - endCol).Sum(c => widths[c + 1]);
+                    if (endCol > startCol && used + add > usable) break;
+                    used += add;
+                    endCol = next;
+                }
+                chunks.Add((startCol, endCol));
+                startCol = endCol;
+            }
+
+            // rows paginated by hand so each page's column chunks print next to each other
+            // measured in Word: a 7pt row is ~14.6pt, each wrapped line adds ~8.5pt
+            double lineH = chunkFont * 1.25, rowH = lineH + 6;
+            int Lines(string s, double widthPt) => Math.Max(1, (int)Math.Ceiling((s ?? "").Length * 1.1 / Math.Max(1, (widthPt - 10) / (chunkFont * 0.6))));
+            var placed = PlaceHeaders(m);
+            int headerRows = m.HeaderRows.Count + (m.ValueHeaders.Count > 0 ? 1 : 0);
+            double headerH = Enumerable.Range(0, headerRows)
+                .Sum(r => placed.Where(p => p.row == r)
+                    .Select(p => Lines(p.h.Label, Enumerable.Range(p.col, Math.Max(1, p.h.Colspan)).Where(c => c < total).Sum(c => widths[c + 1])))
+                    .DefaultIfEmpty(1).Max() * lineH + 6);
+            headerH = Math.Max(headerH, (string.IsNullOrEmpty(m.ValueCaption) ? 1 : 2) * lineH + 6);
+            double pageH = (PageHeightIn(size, wide) - 2.0) * 72 * 0.92;
+            // first page also holds the title, description and filters
+            double firstPageH = pageH - 90;
+
+            var bands = new List<(int from, int to)>();
+            int rowStart = 0;
+            double avail = firstPageH - headerH, usedH = 0;
+            for (int i = 0; i < m.Rows.Count; i++)
+            {
+                double h = rowH + (Lines(m.Rows[i].Label, widths[0] - Math.Max(0, m.Rows[i].Depth - 1) * chunkFont * 2.4) - 1) * lineH;
+                if (i > rowStart && usedH + h > avail)
+                {
+                    bands.Add((rowStart, i));
+                    rowStart = i;
+                    usedH = 0;
+                    avail = pageH - headerH;
+                }
+                usedH += h;
+            }
+            bands.Add((rowStart, m.Rows.Count));
+
+            var sb = new StringBuilder();
+            bool first = true;
+            foreach (var band in bands)
+                foreach (var chunk in chunks)
+                {
+                    if (!first) sb.Append("<br clear=\"all\" style=\"page-break-before:always\" />");
+                    first = false;
+                    sb.Append(ToHtml(m, true, chunk.from, chunk.to, chunkFont, widths, band.from, band.to));
+                }
+            return (wide ? "LANDSCAPE" : "PORTRAIT", sb.ToString());
+        }
+
+        public static string ToPdfHtml(MatrixExportModel m, string reportName, string reportDescription, string filterDetailsText, bool hideReportName, string headerHtml, string footerHtml)
+        {
+            string E(string t) => HttpUtility.HtmlEncode(HttpUtility.HtmlDecode(t ?? ""));
+            var sb = new StringBuilder();
+            sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\" /><style>");
+            sb.Append("body{font-family:'Segoe UI',Arial,Helvetica,sans-serif;font-size:12px;color:#212529;margin:0;}");
+            sb.Append("*{-webkit-print-color-adjust:exact;print-color-adjust:exact;}");
+            sb.Append("thead{display:table-header-group;} tr{page-break-inside:avoid;}");
+            sb.Append("h2{font-size:18px;margin:0 0 6px 0;text-align:center;} .desc{color:#475467;margin-bottom:4px;} .filters{font-style:italic;color:#475467;font-size:11px;margin-bottom:8px;}");
+            sb.Append("</style></head><body>");
+            if (!string.IsNullOrWhiteSpace(headerHtml)) sb.Append("<div class=\"report-header\">").Append(headerHtml).Append("</div>");
+            if (!hideReportName) sb.Append($"<h2>{E(reportName)}</h2>");
+            if (!string.IsNullOrWhiteSpace(reportDescription)) sb.Append($"<div class=\"desc\">{E(reportDescription)}</div>");
+            if (!string.IsNullOrWhiteSpace(filterDetailsText)) sb.Append($"<div class=\"filters\">Filters: {E(filterDetailsText)}</div>");
+            sb.Append(ToHtml(m, false));
+            if (!string.IsNullOrWhiteSpace(footerHtml)) sb.Append("<div class=\"report-footer\" style=\"margin-top:12px;\">").Append(footerHtml).Append("</div>");
+            sb.Append("</body></html>");
+            return sb.ToString();
+        }
+
+        #endregion
+
+        #region Excel
+
+        private static System.Drawing.Color? ExcelColor(string c)
+        {
+            c = Color(c);
+            if (c == null) return null;
+            try
+            {
+                var m = Regex.Match(c, @"^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)");
+                if (m.Success)
+                    return System.Drawing.Color.FromArgb((int)Math.Min(255, double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)),
+                        (int)Math.Min(255, double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture)),
+                        (int)Math.Min(255, double.Parse(m.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture)));
+                if (c.StartsWith("#") && c.Length == 9) c = c.Substring(0, 7);
+                var color = System.Drawing.ColorTranslator.FromHtml(c);
+                return color.IsEmpty ? (System.Drawing.Color?)null : color;
+            }
+            catch { return null; }
+        }
+
+        private static void StyleCell(ExcelRange cell, MatrixExportStyle s, string back, bool bold, OfficeOpenXml.Style.ExcelHorizontalAlignment? align)
+        {
+            var bg = ExcelColor(s?.BackgroundColor) ?? ExcelColor(back);
+            if (bg.HasValue)
+            {
+                cell.Style.Fill.PatternType = OfficeOpenXml.Style.ExcelFillStyle.Solid;
+                cell.Style.Fill.BackgroundColor.SetColor(bg.Value);
+            }
+            var fc = ExcelColor(s?.Color);
+            if (fc.HasValue) cell.Style.Font.Color.SetColor(fc.Value);
+            if (bold || (s != null && IsBold(s.FontWeight))) cell.Style.Font.Bold = true;
+            switch (Align(s?.TextAlign))
+            {
+                case "left": align = OfficeOpenXml.Style.ExcelHorizontalAlignment.Left; break;
+                case "center": align = OfficeOpenXml.Style.ExcelHorizontalAlignment.Center; break;
+                case "right": align = OfficeOpenXml.Style.ExcelHorizontalAlignment.Right; break;
+            }
+            if (align.HasValue) cell.Style.HorizontalAlignment = align.Value;
+            var border = cell.Style.Border;
+            border.Top.Style = border.Bottom.Style = border.Left.Style = border.Right.Style = OfficeOpenXml.Style.ExcelBorderStyle.Thin;
+            border.Top.Color.SetColor(System.Drawing.Color.FromArgb(201, 206, 214));
+            border.Bottom.Color.SetColor(System.Drawing.Color.FromArgb(201, 206, 214));
+            border.Left.Color.SetColor(System.Drawing.Color.FromArgb(201, 206, 214));
+            border.Right.Color.SetColor(System.Drawing.Color.FromArgb(201, 206, 214));
+        }
+
+        // Totals as formulas over the cells they add up, for values that can be rebuilt that way (Sum, Count, Min, Max)
+        private static void AddTotalFormulas(MatrixExportModel m, ExcelWorksheet ws, int bodyStart)
+        {
+            int valueCount = Math.Max(1, m.ValueCount);
+            string Function(int col)
+            {
+                var agg = m.ValueAggregates != null && m.ValueAggregates.Count > 0 ? m.ValueAggregates[col % valueCount] : null;
+                return agg == "Sum" || agg == "Count" ? "SUM" : agg == "Min" ? "MIN" : agg == "Max" ? "MAX" : null;
+            }
+            bool HasValue(int row, int col) => row >= 0 && row < m.Rows.Count && col >= 0 && col < m.Rows[row].Cells.Count && m.Rows[row].Cells[col].Value.HasValue;
+
+            // rows a total row is made of: its direct children, or theirs when a subtotal row is left blank
+            var rowKids = new List<int>[m.Rows.Count];
+            for (int i = 0; i < m.Rows.Count; i++)
+            {
+                var row = m.Rows[i];
+                if (row.IsGrandTotal)
+                    rowKids[i] = Enumerable.Range(0, i).Where(j => m.Rows[j].Depth == 1 && !m.Rows[j].IsGrandTotal).ToList();
+                else if (row.IsSubtotal)
+                {
+                    var kids = new List<int>();
+                    for (int j = i + 1; j < m.Rows.Count && !m.Rows[j].IsGrandTotal && m.Rows[j].Depth > row.Depth; j++)
+                        if (m.Rows[j].Depth == row.Depth + 1) kids.Add(j);
+                    rowKids[i] = kids;
+                }
+            }
+            IEnumerable<int> RowSources(int row, int col)
+            {
+                foreach (var kid in rowKids[row] ?? new List<int>())
+                {
+                    if (HasValue(kid, col)) yield return kid;
+                    else if (rowKids[kid] != null) foreach (var k in RowSources(kid, col)) yield return k;
+                }
+            }
+
+            // columns a total column is made of: each child's total column, or its columns when it has no total
+            int colDepth = m.HeaderRows.Count;
+            var placed = PlaceHeaders(m).Where(x => x.row < colDepth).ToList();
+            List<int> Groups(int r, int from, int to)
+            {
+                var groups = new List<int>();
+                foreach (var cell in placed.Where(x => x.row == r && !x.h.IsTotal && x.col >= from && x.col < to).OrderBy(x => x.col))
+                {
+                    int start = cell.col, end = cell.col + Math.Max(1, cell.h.Colspan);
+                    if (r == colDepth - 1) { for (int g = start; g < end; g += valueCount) groups.Add(g); continue; }
+                    if (placed.Any(x => x.row == r && x.h.IsTotal && !x.h.IsGrandTotal && x.col == end)) groups.Add(end);
+                    else groups.AddRange(Groups(r + 1, start, end));
+                }
+                return groups;
+            }
+            var colKids = new Dictionary<int, List<int>>();
+            foreach (var t in placed.Where(x => x.h.IsTotal))
+            {
+                if (t.h.IsGrandTotal) { colKids[t.col] = Groups(0, 0, t.col); continue; }
+                var owner = placed.FirstOrDefault(x => x.row == t.row && !x.h.IsTotal && x.col + Math.Max(1, x.h.Colspan) == t.col);
+                if (owner.h != null) colKids[t.col] = Groups(t.row + 1, owner.col, t.col);
+            }
+            IEnumerable<int> ColSources(int row, int col)
+            {
+                int vi = col % valueCount;
+                if (!colKids.TryGetValue(col - vi, out var groups)) yield break;
+                foreach (var g in groups)
+                {
+                    if (HasValue(row, g + vi)) yield return g + vi;
+                    else foreach (var c in ColSources(row, g + vi)) yield return c;
+                }
+            }
+
+            for (int i = 0; i < m.Rows.Count; i++)
+                for (int c = 0; c < m.Rows[i].Cells.Count; c++)
+                {
+                    var fn = Function(c);
+                    if (fn == null || !HasValue(i, c)) continue;
+                    List<string> refs = null;
+                    if (rowKids[i] != null)
+                    {
+                        // consecutive rows collapse into one range
+                        var rows = RowSources(i, c).ToList();
+                        if (rows.Count > 0)
+                        {
+                            refs = new List<string>();
+                            for (int k = 0; k < rows.Count;)
+                            {
+                                int end = k;
+                                while (end + 1 < rows.Count && rows[end + 1] == rows[end] + 1) end++;
+                                var a = ExcelCellBase.GetAddress(bodyStart + rows[k], 2 + c);
+                                refs.Add(end > k ? a + ":" + ExcelCellBase.GetAddress(bodyStart + rows[end], 2 + c) : a);
+                                k = end + 1;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var cols = ColSources(i, c).ToList();
+                        if (cols.Count > 0) refs = cols.Select(x => ExcelCellBase.GetAddress(bodyStart + i, 2 + x)).ToList();
+                    }
+                    if (refs == null) continue;
+                    // Excel functions take at most 255 arguments
+                    while (refs.Count > 255) refs = refs.Select((x, n) => (x, n)).GroupBy(x => x.n / 255).Select(g => $"{fn}({string.Join(",", g.Select(x => x.x))})").ToList();
+                    ws.Cells[bodyStart + i, 2 + c].Formula = $"{fn}({string.Join(",", refs)})";
+                }
+            try { ws.Calculate(); } catch { }
+        }
+
+        public static byte[] ToExcel(MatrixExportModel m, string reportName, string reportDescription, string filterDetailsText, bool hideReportName)
+        {
+            using (var xp = new ExcelPackage())
+            {
+                var sheetName = Regex.Replace(string.IsNullOrWhiteSpace(reportName) ? "Matrix" : reportName, @"[\[\]\*\?/\\:]", "");
+                if (sheetName.Length > 31) sheetName = sheetName.Substring(0, 31);
+                var ws = xp.Workbook.Worksheets.Add(string.IsNullOrWhiteSpace(sheetName) ? "Matrix" : sheetName);
+                int lastCol = 1 + m.ColumnCount;
+                int r = 1;
+                if (!hideReportName)
+                {
+                    ws.Cells[r, 1].Value = reportName;
+                    ws.Cells[r, 1].Style.Font.Bold = true;
+                    ws.Cells[r, 1].Style.Font.Size = 14;
+                    r++;
+                }
+                if (!string.IsNullOrWhiteSpace(reportDescription)) { ws.Cells[r, 1].Value = reportDescription; r++; }
+                if (!string.IsNullOrWhiteSpace(filterDetailsText))
+                {
+                    ws.Cells[r, 1].Value = "Filters: " + filterDetailsText;
+                    ws.Cells[r, 1].Style.Font.Italic = true;
+                    r++;
+                }
+                if (r > 1) r++;
+
+                int headStart = r, headCount = m.HeaderRowCount;
+                var corner = ws.Cells[headStart, 1, headStart + headCount - 1, 1];
+                if (headCount > 1) corner.Merge = true;
+                corner.Value = string.IsNullOrEmpty(m.ValueCaption) ? m.RowHeader : m.RowHeader + "\n" + m.ValueCaption;
+                corner.Style.WrapText = !string.IsNullOrEmpty(m.ValueCaption);
+                corner.Style.VerticalAlignment = OfficeOpenXml.Style.ExcelVerticalAlignment.Center;
+                StyleCell(corner, m.RowHeaderStyle, HeaderBack, true, OfficeOpenXml.Style.ExcelHorizontalAlignment.Left);
+
+                int valueRowIndex = m.ValueHeaders.Count > 0 ? m.HeaderRows.Count : -1;
+                foreach (var (row, col, h) in PlaceHeaders(m))
+                {
+                    int top = headStart + row, left = 2 + col;
+                    var range = ws.Cells[top, left, top + Math.Max(1, h.Rowspan) - 1, left + Math.Max(1, h.Colspan) - 1];
+                    if (h.Rowspan > 1 || h.Colspan > 1) range.Merge = true;
+                    range.Value = h.Label;
+                    range.Style.VerticalAlignment = OfficeOpenXml.Style.ExcelVerticalAlignment.Center;
+                    StyleCell(range, h.Style, h.IsTotal ? TotalBack : HeaderBack, true,
+                        row == valueRowIndex ? OfficeOpenXml.Style.ExcelHorizontalAlignment.Right : OfficeOpenXml.Style.ExcelHorizontalAlignment.Center);
+                }
+
+                int bodyStart = headStart + headCount;
+                r = bodyStart;
+                int valueCount = Math.Max(1, m.ValueCount);
+                foreach (var row in m.Rows)
+                {
+                    string rowBack = row.IsGrandTotal ? GrandBack : row.IsSubtotal ? SubtotalBack : null;
+                    bool rowBold = row.IsGrandTotal || row.IsSubtotal;
+                    var labelCell = ws.Cells[r, 1];
+                    labelCell.Value = row.Label;
+                    if (row.Depth > 1) labelCell.Style.Indent = Math.Min(15, (row.Depth - 1) * 2);
+                    StyleCell(labelCell, row.LabelStyle, rowBack, rowBold, OfficeOpenXml.Style.ExcelHorizontalAlignment.Left);
+                    for (int i = 0; i < row.Cells.Count; i++)
+                    {
+                        var cell = row.Cells[i];
+                        var target = ws.Cells[r, 2 + i];
+                        if (cell.Value.HasValue)
+                        {
+                            target.Value = cell.Value.Value;
+                            var fmt = m.ValueFormats != null && m.ValueFormats.Count > 0 ? m.ValueFormats[i % valueCount] : null;
+                            if (!string.IsNullOrEmpty(fmt)) target.Style.Numberformat.Format = fmt;
+                        }
+                        else if (!string.IsNullOrEmpty(cell.Text)) target.Value = cell.Text;
+                        StyleCell(target, cell.Style, rowBack ?? (cell.IsTotal ? TotalBack : null), rowBold || cell.IsTotal, OfficeOpenXml.Style.ExcelHorizontalAlignment.Right);
+                    }
+                    if (row.IsGrandTotal) ws.Cells[r, 1, r, lastCol].Style.Border.Top.Style = OfficeOpenXml.Style.ExcelBorderStyle.Medium;
+                    // Excel's own row grouping, so levels can be collapsed in the spreadsheet too
+                    else if (row.Depth > 1) ws.Row(r).OutlineLevel = Math.Min(7, row.Depth - 1);
+                    r++;
+                }
+                AddTotalFormulas(m, ws, bodyStart);
+                // subtotal rows sit above their detail rows, so the +/- buttons go at the top
+                try
+                {
+                    var xml = ws.WorksheetXml; var ns = xml.DocumentElement.NamespaceURI;
+                    var sheetPr = xml.DocumentElement["sheetPr", ns] ?? (System.Xml.XmlElement)xml.DocumentElement.PrependChild(xml.CreateElement("sheetPr", ns));
+                    var outlinePr = sheetPr["outlinePr", ns] ?? (System.Xml.XmlElement)sheetPr.PrependChild(xml.CreateElement("outlinePr", ns));
+                    outlinePr.SetAttribute("summaryBelow", "0");
+                }
+                catch { }
+                ws.View.FreezePanes(bodyStart, 2);
+                try { ws.Cells[headStart, 1, Math.Max(headStart, r - 1), lastCol].AutoFitColumns(8, 60); } catch { }
+                // auto-fit skips merged cells, so size the row label column from its text
+                var labelWidth = m.Rows.Select(x => (x.Label ?? "").Length + Math.Max(0, x.Depth - 1) * 2)
+                    .Concat(new[] { (m.RowHeader ?? "").Length, (m.ValueCaption ?? "").Length }).DefaultIfEmpty(10).Max();
+                ws.Column(1).Width = Math.Min(60, Math.Max(12, labelWidth * 1.15 + 3));
+                return xp.GetAsByteArray();
+            }
+        }
+
+        #endregion
+
+        #region CSV
+
+        public static byte[] ToCsv(MatrixExportModel m)
+        {
+            string Q(string v)
+            {
+                v = v ?? "";
+                return v.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0 ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
+            }
+            int levels = Math.Max(1, m.RowFieldLabels?.Count ?? 0);
+            int cols = m.ColumnCount;
+            // each data column is named by its header path, e.g. "2024 / January / Sales"
+            var names = new List<string>[cols];
+            for (int i = 0; i < cols; i++) names[i] = new List<string>();
+            foreach (var (row, col, h) in PlaceHeaders(m).OrderBy(p => p.row))
+                for (int j = 0; j < Math.Max(1, h.Colspan) && col + j < cols; j++)
+                    if (!string.IsNullOrEmpty(h.Label)) names[col + j].Add(h.Label);
+            if (m.ValueHeaders.Count == 0 && !string.IsNullOrEmpty(m.ValueCaption))
+                foreach (var n in names) n.Add(m.ValueCaption);
+
+            var sb = new StringBuilder();
+            var head = Enumerable.Range(0, levels).Select(i => m.RowFieldLabels != null && i < m.RowFieldLabels.Count ? m.RowFieldLabels[i] : "Row");
+            sb.AppendLine(string.Join(",", head.Concat(names.Select(n => string.Join(" / ", n))).Select(Q)));
+
+            var path = new string[levels];
+            foreach (var row in m.Rows)
+            {
+                if (row.IsGrandTotal)
+                {
+                    path = new string[levels];
+                    path[0] = row.Label;
+                }
+                else
+                {
+                    int d = Math.Min(levels, Math.Max(1, row.Depth)) - 1;
+                    path[d] = row.Label;
+                    for (int i = d + 1; i < levels; i++) path[i] = "";
+                }
+                var values = row.Cells.Select(c => c.Value.HasValue ? c.Value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : (c.Text ?? ""));
+                sb.AppendLine(string.Join(",", path.Select(p => p ?? "").Concat(values).Select(Q)));
+            }
+            return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        }
+
+        #endregion
     }
 }
