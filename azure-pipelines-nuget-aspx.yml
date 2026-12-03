@@ -7,7 +7,8 @@
 #
 # One-time setup in Azure DevOps:
 #   1. Pipelines > New pipeline > Azure Repos Git > DotNetReportApp > Existing Azure Pipelines YAML file >
-#      branch aspx/deploy/nuget, path /azure-pipelines-nuget.yml. Choose Save, not Run.
+#      branch aspx/deploy/nuget, path /azure-pipelines-nuget-aspx.yml. Choose Save, not Run.
+#      Its own file name, so a push to mvc/deploy/nuget (which has azure-pipelines-nuget.yml) never starts this pipeline.
 #   2. Edit > Variables: add NuGetApiKey (the same nuget.org key as the other packages), and tick
 #      "Keep this value secret".
 
