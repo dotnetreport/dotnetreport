@@ -11,6 +11,7 @@ var manageViewModel = function (options) {
 	};
 
 	window.currentUserId = options.currentUserId;
+	self.apiServiceUrl = options.model.ApiUrl || '';
 	self.previewData = ko.observable();
 	self.activeTable = ko.observable();
 	self.DataConnections = ko.observableArray([]);
