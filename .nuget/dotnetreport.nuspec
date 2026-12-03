@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2011/08/nuspec.xsd">
   <metadata>
     <id>dotnetreport.aspx</id>
-    <version>6.4.0</version>
+    <version>6.4.2</version>
     <authors>Dotnet Report Builder</authors>
     <owners>Dotnet Report Builder</owners>
     <projectUrl>https://dotnetreport.com/</projectUrl>
@@ -22,7 +22,22 @@
       Ideal for SaaS platforms, enterprise applications, and any .NET developer who needs to embed self-service reporting and analytics for their users.
     </description>
     <releaseNotes>
-      New Features, Performance improvements, bug fixes, and stability enhancements.
+      6.4.2
+      - PDF export without Chromium keeps outer groups and applies on-screen styles, theme colors and conditional formatting
+      - New Large Report PDF Row Limit setting in Setup (max 1000) instead of a fixed 100 rows
+      - Auto page size option in PDF export, fits the page to the report width
+      - Custom HTML reports export to PDF and Word with all rows
+      - Scheduled PDFs over 1000 rows use the PDF export without Chromium
+      - PDF export works when the print page is hosted in a separate app
+      - Excel export applies conditional formatting; fixed Excel export of a pivot report with no data
+      - Schedule send history search, and schedules can be edited from the Setup page
+      - Filter on the fly shows a field once for each filter that uses it
+      - Fixed matrix page count, AI custom SQL fields, invalid date display, KPI decimal format, custom field copy and sub report rendering
+      - Security: sort by and pivot columns validated, email list and dashboard saves posted instead of GET
+
+      6.4.1
+      - Added new Matrix Report type
+      - Improved dashboard formatting
     </releaseNotes>
     <copyright>(c) Dotnet Report Builder</copyright>
     <tags>embedded analytics, .NET reporting tools, .NET Core report builder, SQL reporting tools, Visual Studio report designer, ad-hoc reporting, ASP.NET MVC report builder, ad-hoc reports, report viewer, SQL query builder, ASP.NET Web Forms, MVC reporting tools, custom query builder, query maker, Dotnet Report, .NET analytics solution, web reporting, interactive dashboards</tags>

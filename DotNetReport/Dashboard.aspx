@@ -94,7 +94,9 @@
                             }
                             ko.applyBindings(vm);
                             setTimeout(() => {
-                                $('.grid-stack:not(.dash-preview-grid)').show();
+                                vm.gridResponsive();
+                                // lay the grid out while invisible, so widgets don't flash in page flow before they're placed
+                                const $grid = $('.grid-stack:not(.dash-preview-grid)').css('visibility', 'hidden').show();
                                 const grid = GridStack.init({
                                     cellHeight: 60,
                                     margin: 10,
@@ -103,6 +105,7 @@
                                     },
                                     oneColumnSize: 768
                                 }, '.grid-stack:not(.dash-preview-grid)');
+                                setTimeout(() => $grid.css('visibility', ''), 0);
 
                                 grid.on('change', function (event, items) {
                                     if (!vm.arrangeDashboard()) return;
@@ -313,7 +316,7 @@
                 <div class="checkbox">
                     <label class="list-group-item-heading">
                         <input type="checkbox" data-bind="checked: selected">
-                        <span class="fa" data-bind="css: {'fa-file': reportType=='List', 'fa-th-list': reportType=='Summary', 'fa-bar-chart': reportType=='Bar', 'fa-pie-chart': reportType=='Pie', 'fa-line-chart': reportType=='Line', 'fa-globe': reportType =='Map', 'fa-window-restore': reportType=='Treemap', 'fa-code': reportType=='Html'}" style="font-size: 14pt; color: #808080"></span>
+                        <span class="fa" data-bind="css: reportTypeIcon(reportType)" style="font-size: 14pt; color: #808080"></span>
                         <span data-bind="highlightedText: { text: reportName, highlight: $parent.searchReports, css: 'highlight' }"></span>
                     </label>
                 </div>
@@ -362,7 +365,7 @@
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox" data-bind="checked: selected">
                                 <label class="form-check-label">
-                                    <i class="fa" data-bind="css: {'fa-file': reportType=='List', 'fa-th-list': reportType=='Summary', 'fa-bar-chart': reportType=='Bar', 'fa-pie-chart': reportType=='Pie', 'fa-line-chart': reportType=='Line', 'fa-globe': reportType =='Map', 'fa-window-restore': reportType=='Treemap', 'fa-code': reportType=='Html'}" style="font-size: 14pt; color: #808080"></i>
+                                    <i class="fa" data-bind="css: reportTypeIcon(reportType)" style="font-size: 14pt; color: #808080"></i>
                                     <span data-bind="text: reportName"></span>
                                 </label>
                             </div>
@@ -491,7 +494,7 @@
                                     <div class="card-header py-1 small fw-semibold" data-bind="text: ReportName"></div>
                                     <div class="card-body p-2 small dash-preview-body">
                                         <div data-bind="with: ReportResult">
-                                            <div data-bind="visible: !ReportData()"><div class="report-spinner"></div></div>
+                                            <div data-bind="visible: !ReportData() && !($parent.matrixReady && $parent.matrixReady())"><div class="report-spinner"></div></div>
                                             <div data-bind="template: 'report-template', data: $data"></div>
                                         </div>
                                     </div>
@@ -542,7 +545,7 @@
     <!-- ko foreach: dashboardItems -->
     <!-- ko if: type === 'report' -->
     <div class="grid-stack-item" data-bind="attr: {'gs-x': x, 'gs-y': y, 'gs-w': width, 'gs-h': height, 'gs-id': ReportID,'data-type':'report'}">
-        <div class="card" data-bind="attr: {class: 'card ' + panelStyle + ' grid-stack-item-content'}, css: { expanded: isExpanded }, style: { border: noDashboardBorders() ? 'none' : '', 'box-shadow': noDashboardBorders() ? 'none' : '','background-color': $parent.getCardBackground($data) }" style="overflow-y: hidden;">
+        <div class="card" data-bind="attr: {class: 'card ' + panelStyle + ' grid-stack-item-content'}, css: { expanded: isExpanded }, style: { border: widgetBorderCss(), 'box-shadow': noDashboardBorders() ? 'none' : '','background-color': $parent.getCardBackground($data) }" style="overflow-y: hidden;">
             <div class="padded-div flex-row" style="padding-bottom: 0; margin-bottom: 0;">
                 <div class="pull-left">
                     <button type="button" class="btn" data-bs-toggle="dropdown" aria-haspopup="false" aria-expanded="false">
@@ -647,7 +650,7 @@
                 <div data-bind="template: 'filter-details-summary'"></div>
                 <div data-bind="template: {name: 'fly-filter-template'}, visible: showFlyFilters"></div>
                 <div data-bind="with: ReportResult" class="small">
-                    <div data-bind="visible: !ReportData()">
+                    <div data-bind="visible: !ReportData() && !($parent.matrixReady && $parent.matrixReady())">
                         <div class="report-spinner"></div>
                     </div>
                     <div data-bind="template: 'report-template', data: $data"></div>
@@ -747,6 +750,20 @@
             </div>
             <div class="modal-body">
                 <textarea id="textEditor"></textarea>
+                <br />
+                <div class="field-quick-menu dr-format-tab mt-2 small" data-bind="with: textStyle">
+                    <div class="dr-format-section">Widget Settings</div>
+                    <div class="field-quick-row">
+                        <span class="field-quick-label me-1" style="width: auto;">Background</span>
+                        <input type="color" class="dr-swatch" title="Widget background color" data-bind="value: backColor, valueUpdate: 'input', css: { 'dr-color-unset': !backColor() }" />
+                        <button type="button" class="btn btn-sm btn-link text-muted p-0 ms-1" title="No background" data-bind="visible: backColor(), click: function () { backColor(''); }"><i class="fa fa-times"></i></button>
+                        <span class="field-quick-label ms-3">Border</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary field-quick-btn" title="No border" data-bind="click: function () { border('none'); }, css: { active: border() === 'none' }"><i class="fa fa-ban"></i></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary field-quick-btn" title="Thin border" data-bind="click: function () { border('thin'); }, css: { active: border() === 'thin' }"><i class="fa fa-square-o"></i></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary field-quick-btn" title="Thick border" data-bind="click: function () { border('thick'); }, css: { active: border() === 'thick' }"><i class="fa fa-square-o" style="-webkit-text-stroke: 1.2px;"></i></button>
+                        <input type="color" class="dr-swatch ms-1" title="Widget border color" data-bind="value: borderColor, valueUpdate: 'input', visible: border() != 'none', css: { 'dr-color-unset': !borderColor() }" />
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
