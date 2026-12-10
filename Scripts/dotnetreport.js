@@ -9494,7 +9494,7 @@ var reportViewModel = function (options) {
 				footer = parts.length > 1 ? parts[1] : "";
 
 				var outerGroupHandled = false;
-				if (outerGroupLevel != null && outerGroupPlaceholderKeys.length > 0
+				if (outerGroupLevel != null && outerGroupPlaceholderKeys.length > 0 && !outerGroupInTableRow
 					&& body.indexOf('html-report-table-grouped') < 0 && body.indexOf('html-report-table-transposed') < 0) {
 					var ogTpl = splitOuterGroupTemplate(body, outerGroupPlaceholderKeys);
 					var startsGroup = outerGroupLevel < ogTpl.sections.length;
@@ -10055,6 +10055,17 @@ var reportViewModel = function (options) {
 			return renderedHtml;
 		}
 		self.ReportColumns(result.ReportData.Columns);
+		var altPivotIdx = _.findIndex(self.SelectedFields(), function (f) { return f.selectedAggregate() == 'Pivot'; });
+		if (altPivotIdx >= 0 && self.appSettings.useAltPivot && !self.IncludeColumnTotal()) {
+			var altValueFields = self.SelectedFields().slice(altPivotIdx + 1);
+			var keepCols = _.map(result.ReportData.Columns, function (c, i) {
+				return i == 0 || !_.some(altValueFields, function (f) { return f.fieldName == c.ColumnName || ko.unwrap(f.fieldLabel) == c.ColumnName; });
+			});
+			var keepCol = function (x, i) { return keepCols[i]; };
+			result.ReportData.Columns = _.filter(result.ReportData.Columns, keepCol);
+			_.forEach(result.ReportData.Rows, function (r) { r.Items = _.filter(r.Items, keepCol); });
+		}
+
 		processCols(result.ReportData.Columns);
 		if (self.useStoredProc()) {
 			result.ReportData.Columns = _.filter(result.ReportData.Columns, function (x) { return x.hideStoredProcColumn == false; });
@@ -10171,6 +10182,12 @@ var reportViewModel = function (options) {
 					outerGroupPlaceholderKeys.push((_tbl + ' > ' + col.fieldName).trim());
 				}
 			});
+		}
+
+		var outerGroupInTableRow = false;
+		if (outerGroupPlaceholderKeys.length > 0) {
+			var _ogRow = decodeHtmlEntities(self.reportHtml()).match(/html-report-table-standard[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/i);
+			outerGroupInTableRow = !!_ogRow && outerGroupPlaceholderKeys.some(function (k) { return _ogRow[1].indexOf('{{' + k + '}}') >= 0; });
 		}
 		var htmlHeader = "", htmlFooter = "";
 		if (self.ReportType() == 'Html') {
@@ -10371,7 +10388,7 @@ var reportViewModel = function (options) {
 
 		if (result.ReportData.Rows.length > 0 && self.ReportType() == 'Html') {
 			let first = result.ReportData.Rows[0];
-			if (first.renderedHtml && first.renderedHtml.indexOf("html-report-table-standard") >= 0 && self.OuterGroupColumns().length === 0) {
+			if (first.renderedHtml && first.renderedHtml.indexOf("html-report-table-standard") >= 0 && (self.OuterGroupColumns().length === 0 || outerGroupInTableRow)) {
 				let match = first.renderedHtml.match(/(<table[\s\S]*?<thead[\s\S]*?<\/thead>\s*<tbody>)([\s\S]*?)(<\/tbody>\s*<\/table>)/i);
 				if (match) {
 					const tableHeader = match[1];
@@ -11837,6 +11854,16 @@ var reportViewModel = function (options) {
 			rows: []
 		};
 
+		var pivotIdx = _.findIndex(self.SelectedFields(), function (f) { return f.selectedAggregate() == 'Pivot'; });
+		if (pivotIdx >= 0 && self.appSettings.useAltPivot) {
+			var valueFields = self.SelectedFields().slice(pivotIdx + 1);
+			_.forEach(reportData.Columns, function (c, i) {
+				if (i > 0 && _.some(valueFields, function (f) { return f.fieldName == c.ColumnName || ko.unwrap(f.fieldLabel) == c.ColumnName; })) {
+					c.groupInGraph = ko.observable(true);
+				}
+			});
+		}
+
 		var subGroups = [];
 		var valColumns = [];
 		var series = {};
@@ -11853,8 +11880,8 @@ var reportViewModel = function (options) {
 					name: e.fieldLabel() || e.ColumnName
 				});
 			} else if (e.IsNumeric && !e.groupInGraph()) {
-				valColumns.push({ index: i, column: e.fieldLabel() || e.ColumnName });
-				if (e.seriesType() != self.comboChartType()) series[i - 1] = { type: e.seriesType() };
+				valColumns.push({ index: valColumns.length + 1, column: e.fieldLabel() || e.ColumnName }); // position in the chart row, which skips columns not plotted
+				if (e.seriesType() != self.comboChartType()) series[valColumns.length - 1] = { type: e.seriesType() };
 			} else if (!e.groupInGraph() && self.ReportType() == 'Treemap') {
 				data.columns.push({
 					type: e.IsNumeric ? 'number' : 'category',
