@@ -7707,6 +7707,7 @@ var reportViewModel = function (options) {
 
 	self.matrixRefresh = function () {
 		self.matrixSort(null);
+		if (self.isModalOpen() && !self.activeDesign()) return;
 		if (!(self.ReportMode() == 'execute' || self.ReportMode() == 'dashboard' || self.ReportMode() == 'linked' || self.activeDesign())) return;
 		var keepSave = self.SaveReport();
 		self.SaveReport(false);
@@ -8904,7 +8905,7 @@ var reportViewModel = function (options) {
 				var listReloaded = false;
 				var _result = null;
 				var isAutoRun = (self.activeDesign() && skipValidation) || dashboardRun;
-				var _saveReport = self.canSaveCurrentReport() && !isComparison && previewOnly !== true && (saveOnly || !isAutoRun) ? (saveOnly || self.SaveReport()) : false;
+				var _saveReport = self.canSaveCurrentReport() && !isComparison && previewOnly !== true && (saveOnly || (!isAutoRun && !skipValidation)) ? (saveOnly || self.SaveReport()) : false;
 				var seriesCount = self.AdditionalSeries().length;
 				self.allSqlQueries('');
 				var promises = [];
