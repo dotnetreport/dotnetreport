@@ -13006,6 +13006,7 @@ var reportViewModel = function (options) {
 				}
 				f.FolderPath = names.join(' › ');
 			});
+			folders.sort(function (a, b) { return a.FolderPath.localeCompare(b.FolderPath); });
 			self.rootFolders(rootFolders);   
 			self.SelectedFolder(null);
 			if (folderId) {
@@ -16116,7 +16117,7 @@ var dashboardViewModel = function (options) {
 			if (self.folders.length === 0) {
 				promises.push(report.loadFolders().done(function (x) {
 					if (x.d) x = x.d;
-					self.folders = x;
+					self.folders = x.sort(function (a, b) { return (a.FolderPath || a.FolderName).localeCompare(b.FolderPath || b.FolderName); });
 				}));
 			}
 			return $.when.apply($, promises);
