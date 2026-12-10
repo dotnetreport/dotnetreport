@@ -2405,7 +2405,7 @@ namespace ReportBuilder.Web.Models
             ";
 
             var sqlCount = $"SELECT COUNT(*) FROM ({sqlQry}) as countQry";
-            var totalRecords = databaseConnection.GetTotalRecords(connectionString, sqlCount, finalPivotSql);
+            var totalRecords = databaseConnection.GetTotalRecords(connectionString, sqlCount, finalPivotSql, parameters);
 
             sqlQry += "\r\n" +
                 $" ORDER BY 1 {(desc ? "DESC" : "")} \r\n" +
