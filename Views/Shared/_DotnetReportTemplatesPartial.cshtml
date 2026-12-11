@@ -721,8 +721,12 @@
         <div class="list-overflow-auto" style="padding-top: 0; margin-top: 0;">
             <p data-bind="html: ReportDescription, visible: ReportDescription"></p>
             <div data-bind="with: ReportResult" class="small">
-                <div data-bind="visible: !ReportData() && !($parent.matrixReady && $parent.matrixReady())">
+                <div data-bind="visible: !ReportData() && !HasError() && !($parent.matrixReady && $parent.matrixReady())">
                     <div class="report-spinner"></div>
+                </div>
+                <div class="alert alert-danger" data-bind="visible: HasError">
+                    <b>An error occurred while running this sub report</b>
+                    <div data-bind="text: Exception"></div>
                 </div>
                 <!-- ko if: !$parent._isPlaceholder -->
                 <div data-bind="template: 'report-template', data: $data"></div>

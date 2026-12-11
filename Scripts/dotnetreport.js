@@ -8574,7 +8574,7 @@ var reportViewModel = function (options) {
 					};
 				}),
 				chartOptions: self.chartOptions(),
-				reportHtml: self.ReportType() == 'Html' ? encodeURIComponent(self.getReportHtml()) : '',
+				reportHtml: encodeURIComponent(self.getReportHtml()),
 				queryPrompt: self.queryPrompt,
 				cardView: self.cardView(),
 				dontGroupCustom: self.dontGroupCustom(),
@@ -9691,6 +9691,10 @@ var reportViewModel = function (options) {
 							}
 						};
 						subreportsRan.push(placeholder);
+						var showSubReportError = function (vm) {
+							vm.ReportResult().Exception('The report could not be loaded.');
+							vm.ReportResult().HasError(true);
+						};
 						// run sub report
 						ajaxcall({
 							url: options.runLinkReportUrl,
@@ -9740,7 +9744,7 @@ var reportViewModel = function (options) {
 							report._inlineReportId = linkItem.LinkedToReportId;
 							report._inlineRowIndex = rowIndex;
 
-							report.LoadReport(linkItem.LinkedToReportId, true, '', true, false);
+							report.LoadReport(linkItem.LinkedToReportId, true, '', true, false).fail(function () { showSubReportError(report); });
 
 						// Replace placeholder with actual report VM
 						var placeholderIdx = subreportsRan.indexOf(placeholder);
@@ -9749,7 +9753,7 @@ var reportViewModel = function (options) {
 						} else {
 							subreportsRan.push(report);
 						}
-						});
+						}).fail(function () { showSubReportError(placeholder); });
 					}
 				}
 
@@ -10899,6 +10903,10 @@ var reportViewModel = function (options) {
 			self.processReportResult(result, reportSql, connectKey, reportSeries, previewOnly);
 			// Keep suppressed briefly while DOM settles after render
 			setTimeout(function () { self._suppressReportChanged = false; }, 300);
+		}).fail(function () {
+			if (self.ReportMode() != 'subreport') return;
+			self.ReportResult().Exception('The report could not be run.');
+			self.ReportResult().HasError(true);
 		});
 	};
 
@@ -13434,7 +13442,7 @@ var reportViewModel = function (options) {
 		self.showPriorInKpi(reportSettings.showPriorInKpi);
 		self.PivotColumns(reportSettings.PivotColumns || null);
 		self.PivotColumnsWidth(reportSettings.PivotColumnsWidth || null);
-		self.reportHtml(decodeURIComponent(reportSettings.reportHtml));
+		self.reportHtml(decodeURIComponent(reportSettings.reportHtml || ''));
 		var savedReportHeaderId = (report.HideReportHeader || reportSettings.ReportHeaderId === -1)
 			? -1 : (reportSettings.ReportHeaderId || 0);
 		self.ReportHeaderId(savedReportHeaderId);
