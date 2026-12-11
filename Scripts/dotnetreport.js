@@ -332,6 +332,50 @@ function linkFieldViewModel(args, options, adminMode, savedReports, allFolders, 
 	}
 }
 
+// Imports linked reports before the reports that use them, so those can link to the imported copies.
+function importReportsInOrder(reports, importOne) {
+	var copies = {};
+	var links = function (data) {
+		return _.filter(_.map(data && data.GroupFunctionList, 'LinkFieldItem'), function (l) { return l && l.LinksToReport && l.LinkedToReportId; });
+	};
+	var remaining = _.map(reports, function (r) { return { id: r.reportId || (r.data && r.data.ReportID), report: r }; });
+
+	var useCopies = function (data) {
+		_.forEach(links(data), function (l) {
+			var copy = copies[l.LinkedToReportId];
+			if (!copy) return;
+			// the Api finds the linked report by its name and folder
+			l.LinkedToReportId = copy.reportId;
+			l.LinkedReportName = copy.reportName;
+			l.LinkedReportFolderName = copy.folderName;
+		});
+		if (!data || typeof data.ReportSettings !== 'string' || !data.ReportSettings) return;
+		var settings;
+		try { settings = JSON.parse(data.ReportSettings); } catch (e) { return; }
+		var changed = _.filter(settings && settings.subReports, function (s) { return copies[s.reportId]; });
+		_.forEach(changed, function (s) { s.reportId = copies[s.reportId].reportId; });
+		if (changed.length) data.ReportSettings = JSON.stringify(settings);
+	};
+
+	var next = function () {
+		if (!remaining.length) return $.Deferred().resolve().promise();
+		var ready = _.reject(remaining, function (x) {
+			return _.some(links(x.report.data), function (l) {
+				return _.some(remaining, function (y) { return y !== x && y.id && y.id == l.LinkedToReportId; });
+			});
+		});
+		if (!ready.length) ready = remaining; // reports that link to each other
+		remaining = _.difference(remaining, ready);
+		return $.when.apply($, _.map(ready, function (x) {
+			useCopies(x.report.data);
+			return $.when(importOne(x.report)).then(function (copy) {
+				if (copy && copy.reportId && x.id) copies[x.id] = copy;
+			}, function () { return $.Deferred().resolve(); });
+		})).then(next);
+	};
+	return next();
+}
+
 function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEmailListUrl) {
 	var self = this;
 
@@ -5950,6 +5994,7 @@ var reportViewModel = function (options) {
 					function handleOverwriteConfirmation(reportName, callback) {
 						bootbox.dialog({
 							title: "Confirm Action",
+							onEscape: function () { callback('cancel'); },
 							message: `A report with the name "${reportName}" already exists. What would you like to do?`,
 							buttons: {
 								cancel: {
@@ -6019,18 +6064,11 @@ var reportViewModel = function (options) {
 						});
 
 						$.when.apply($, folderPromises).done(function () {
-							const allPromises = [];
-
-							reports.forEach(function (report) {
-								let folderId;
-								if (useSelectedFolder) {
-									folderId = self.SelectedFolder().Id;
-								} else {
-									const folderName = report.folder || report.folderName || "Imported Reports";
-									const folder = _.find(self.allFolders, f => f.FolderName === folderName);
-									if (!folder) return;
-									folderId = folder.Id;
-								}
+							importReportsInOrder(reports, function (report) {
+								const folder = useSelectedFolder ? self.SelectedFolder()
+									: _.find(self.allFolders, f => f.FolderName === (report.folder || report.folderName || "Imported Reports"));
+								if (!folder) return;
+								const folderId = folder.Id;
 
 								const reportName = report.reportName;
 								const existingReport = _.find(self.SavedReports(), function (r) {
@@ -6062,22 +6100,22 @@ var reportViewModel = function (options) {
 										}
 									}
 
-									return reportview.RunReport(true, true, false, report.data);
+									reportview.RunReport(true, true, false, report.data);
+									return $.when(reportview.importRequest).then(function () {
+										return { reportId: reportview.ReportID(), reportName: report.data.ReportName, folderName: folder.FolderName };
+									});
 								};
 
 								if (existingReport) {
 									const def = $.Deferred();
 									handleOverwriteConfirmation(reportName, function (action) {
-										if (action === 'cancel') def.resolve();
-										else importReport(action).done(() => def.resolve());
+										if (action === 'cancel') def.resolve({ reportId: existingReport.reportId, reportName: existingReport.reportName, folderName: folder.FolderName });
+										else importReport(action).then(def.resolve, def.reject);
 									});
-									allPromises.push(def.promise());
-								} else {
-									allPromises.push(importReport());
+									return def.promise();
 								}
-							});
-
-							$.when.apply($, allPromises).done(function () {
+								return importReport();
+							}).done(function () {
 								setTimeout(function () {
 									self.loadFolders().done(function () {
 										self.LoadAllSavedReports();
@@ -8992,6 +9030,7 @@ var reportViewModel = function (options) {
 							}
 						}));
 					})(i);
+					if (importJson) self.importRequest = promises[0];
 					i++;
 				}
 				while (i < seriesCount + 1);

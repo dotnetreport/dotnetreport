@@ -2751,6 +2751,7 @@ var manageViewModel = function (options) {
 					function handleOverwriteConfirmation(reportName, callback) {
 						bootbox.dialog({
 							title: "Confirm Action",
+							onEscape: function () { callback('cancel'); },
 							message: `A report with the name "${reportName}" already exists. What would you like to do?`,
 							buttons: {
 								cancel: {
@@ -2819,9 +2820,7 @@ var manageViewModel = function (options) {
 					});
 
 					$.when.apply($, folderPromises).done(function () {
-						const allPromises = [];
-
-						reports.forEach(function (report) {
+						importReportsInOrder(reports, function (report) {
 							const folderName = report.folder || "Imported Reports";
 							const matchFolder = _.find(self.reportsAndFolders(), f => f.folder === folderName);
 							if (!matchFolder) return;
@@ -2855,22 +2854,22 @@ var manageViewModel = function (options) {
 									}
 								}
 
-								return reportview.RunReport(true, true, false, report.data);
+								reportview.RunReport(true, true, false, report.data);
+								return $.when(reportview.importRequest).then(function () {
+									return { reportId: reportview.ReportID(), reportName: report.data.ReportName, folderName: folderName };
+								});
 							};
 
 							if (existingReport) {
 								const def = $.Deferred();
 								handleOverwriteConfirmation(reportName, function (action) {
-									if (action === 'cancel') def.resolve();
-									else importReport(action).done(() => def.resolve());
+									if (action === 'cancel') def.resolve({ reportId: existingReport.reportId, reportName: existingReport.reportName, folderName: folderName });
+									else importReport(action).then(def.resolve, def.reject);
 								});
-								allPromises.push(def.promise());
-							} else {
-								allPromises.push(importReport());
+								return def.promise();
 							}
-						});
-
-						$.when.apply($, allPromises).done(function () {
+							return importReport();
+						}).done(function () {
 							self.loadReportsAndFolder();
 						});
 					});
