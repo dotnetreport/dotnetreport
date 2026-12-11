@@ -3840,6 +3840,38 @@ namespace ReportBuilder.Web.Models
             }
         }
         
+        // Same ranges as getDateRange in dotnetreport.js; null means no limit on that side
+        public static (DateTime? start, DateTime? end) GetConditionDateRange(string range, string days, DateTime today)
+        {
+            int.TryParse(days, out var n);
+            var week = today.AddDays(-(int)today.DayOfWeek);
+            var month = new DateTime(today.Year, today.Month, 1);
+            var year = new DateTime(today.Year, 1, 1);
+            switch (range)
+            {
+                case "Today +": return (today, today.AddDays(n));
+                case "Today -": return (today.AddDays(-n), today);
+                case "Yesterday": return (today.AddDays(-1), today.AddDays(-1));
+                case "This Week": return (week, week.AddDays(6));
+                case "Last Week": return (week.AddDays(-7), week.AddDays(-1));
+                case "This Month": return (month, month.AddMonths(1).AddDays(-1));
+                case "Last Month": return (month.AddMonths(-1), month.AddDays(-1));
+                case "This Year": return (year, year.AddYears(1).AddDays(-1));
+                case "Last Year": return (year.AddYears(-1), year.AddDays(-1));
+                case "This Week To Date": return (week, today);
+                case "This Month To Date": return (month, today);
+                case "This Year To Date": return (year, today);
+                case "Last 30 Days": return (today.AddDays(-30), today);
+                case ">= Today": return (today, null);
+                case "<= Today": return (null, today);
+                case ">= Today +": return (today.AddDays(n), null);
+                case "<= Today +": return (null, today.AddDays(n));
+                case ">= Today -": return (today.AddDays(-n), null);
+                case "<= Today -": return (null, today.AddDays(-n));
+                default: return (today, today);
+            }
+        }
+
         // Same rules as the on-screen conditional formatting; the last matching rule wins
         public static FieldConditionFormat MatchFieldCondition(ReportHeaderColumn col, object raw)
         {
@@ -3876,6 +3908,13 @@ namespace ReportBuilder.Web.Models
                     case ">=": ok = Cmp(c.value) >= 0; break;
                     case "<=": ok = Cmp(c.value) <= 0; break;
                     case "between": ok = Cmp(c.value) >= 0 && Cmp(c.value2) <= 0; break;
+                    case "range":
+                        if (date.HasValue)
+                        {
+                            var (start, end) = GetConditionDateRange(c.value, c.value2, DateTime.Today);
+                            ok = (start == null || date >= start) && (end == null || date <= end);
+                        }
+                        break;
                 }
                 if (ok) hit = c;
             }

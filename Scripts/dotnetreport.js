@@ -9317,6 +9317,7 @@ var reportViewModel = function (options) {
 
 		function getDateRange(compareTo, n) {
 			var start, end;
+			n = parseInt(n, 10) || 0; // saved as text
 			var today = new Date();
 			today.setHours(0, 0, 0, 0);
 			var dayOfWeek = today.getDay(); // Day of week (0-6, Sunday is 0)
