@@ -3068,10 +3068,16 @@ namespace ReportBuilder.Web.Models
             if (anyDuped)
             {
                 var selectEnd = sql.IndexOf("{FROM}", StringComparison.OrdinalIgnoreCase);
+                // sub report SQL comes back with a plain FROM
+                if (selectEnd < 0 && dbtype == "MS SQL" && Regex.IsMatch(sql, @"^\s*SELECT\b", RegexOptions.IgnoreCase))
+                {
+                    selectEnd = FindFromIndex(sql);
+                    if (selectEnd >= sql.Length) selectEnd = -1;
+                }
                 if (selectEnd >= 0) // custom SQL has no {FROM} placeholder — leave it untouched
                 {
                     var selectPrefix = Regex.Match(sql, @"^\s*SELECT\s+(TOP\s+\d+\s+)?(DISTINCT\s+)?", RegexOptions.IgnoreCase).Value;
-                    countSource = selectPrefix + string.Join(", ", countFields) + sql.Substring(selectEnd);
+                    countSource = selectPrefix + string.Join(", ", countFields) + " " + sql.Substring(selectEnd);
                 }
             }
             var countInner = countSource.Replace("{FROM}", "FROM");
