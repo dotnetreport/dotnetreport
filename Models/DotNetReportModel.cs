@@ -6826,6 +6826,9 @@ namespace ReportBuilder.Web.Models
             }
         }
 
+        public static string PageMarginCss(double topIn, double bottomIn) =>
+            FormattableString.Invariant($"@page {{ margin: {topIn:0.00}in 0.1in {bottomIn:0.00}in 0.1in !important; }}");
+
         private async static Task<LaunchOptions> GetBrowserLaunchOptions(bool debug)
         {
             var executablePath = DotNetReportHelper.StaticConfig?.GetValue<string>("dotNetReport:chromiumPath");
@@ -7097,6 +7100,10 @@ namespace ReportBuilder.Web.Models
 
                 double topMarginIn = headerEveryPage ? Math.Max(1.0, headerHeightIn + 0.3) : 0.75;
                 double bottomMarginIn = footerEveryPage ? Math.Max(1.0, footerHeightIn + 0.3) : 0.75;
+                if (headerEveryPage || footerEveryPage)
+                {
+                    try { await page.AddStyleTagAsync(new AddTagOptions { Content = PageMarginCss(topMarginIn, bottomMarginIn) }); } catch { }
+                }
 
                 var pdfOptions = new PdfOptions
                 {
