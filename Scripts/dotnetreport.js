@@ -13064,6 +13064,7 @@ var reportViewModel = function (options) {
 				}
 			}
 			self.allFolders = folders;
+			if (self.foldersShown) self.showFolders(self.SavedReports());
 		});
 	};
 
@@ -13747,6 +13748,40 @@ var reportViewModel = function (options) {
 			}
 		});
 	};
+	
+	self.showFolders = function (reports) {
+		self.foldersShown = true;
+		var onlyRootFolders = function (folders) {
+			var map = {};
+			_.each(folders, function (f) { map[f.Id] = f; });
+			return _.filter(folders, function (f) { return !(f.ParentFolderId && map[f.ParentFolderId]); });
+		};
+		var foldersToDisplay = self.allFolders;
+		if (!self.adminMode()) {
+			if (!self.appSettings.showEmptyFolders) {
+				var foldersInUse = _.uniqBy(reports, 'folderId').map(function (r) { return r.folderId });
+				foldersToDisplay = _.filter(foldersToDisplay, function (folder) { return foldersInUse.includes(folder.Id) || folder.Id == 0 });
+			}
+
+			if (self.appSettings.noDefaultFolder) {
+				foldersToDisplay = _.filter(foldersToDisplay, function (folder) { return folder.Id != 0 });
+			}
+			self.rootFolders(onlyRootFolders(foldersToDisplay));
+			self.Folders(foldersToDisplay);
+		} else {
+			self.rootFolders(onlyRootFolders(self.allFolders));
+			self.Folders(self.allFolders);
+		}
+		if (self.onlyFavorites()) {
+			var favoriteFolderIds = _.uniq(
+				_.map(reports, function (r) { return r.folderId; })
+			);
+			foldersToDisplay = _.filter(foldersToDisplay, function (folder) {
+				return favoriteFolderIds.includes(folder.Id) || folder.Id == 0;
+			});
+			self.rootFolders(onlyRootFolders(foldersToDisplay));
+		}
+	};
 
 	// Load saved reports
 	self.LoadAllSavedReports = function (skipOpen) {
@@ -13915,36 +13950,7 @@ var reportViewModel = function (options) {
 					options.reportWizard.modal('show');
 				}
 			});
-			var onlyRootFolders = function (folders) {
-				var map = {};
-				_.each(folders, function (f) { map[f.Id] = f; });
-				return _.filter(folders, function (f) { return !(f.ParentFolderId && map[f.ParentFolderId]); });
-			};
-			var foldersToDisplay = self.allFolders;
-			if (!self.adminMode()) {
-				if (!self.appSettings.showEmptyFolders) {
-					var foldersInUse = _.uniqBy(reports, 'folderId').map(function (r) { return r.folderId });
-					foldersToDisplay = _.filter(foldersToDisplay, function (folder) { return foldersInUse.includes(folder.Id) || folder.Id == 0 });
-				}
-
-				if (self.appSettings.noDefaultFolder) {
-					foldersToDisplay = _.filter(foldersToDisplay, function (folder) { return folder.Id != 0 });
-				}
-				self.rootFolders(onlyRootFolders(foldersToDisplay));
-				self.Folders(foldersToDisplay);
-			} else {
-				self.rootFolders(onlyRootFolders(self.allFolders));
-				self.Folders(self.allFolders);
-			}
-			if (self.onlyFavorites()) {
-				var favoriteFolderIds = _.uniq(
-					_.map(reports, function (r) { return r.folderId; })
-				);
-				foldersToDisplay = _.filter(foldersToDisplay, function (folder) {
-					return favoriteFolderIds.includes(folder.Id) || folder.Id == 0;
-				});
-				self.rootFolders(onlyRootFolders(foldersToDisplay));
-			}
+			self.showFolders(reports);
 			self.SavedReports(reports);
 			if (self.searchReports()) {
 				_.forEach(self.reportsInSearch(), (searchItem, index) => {

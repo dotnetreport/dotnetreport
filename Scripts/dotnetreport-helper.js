@@ -387,6 +387,11 @@ ko.bindingHandlers.select2 = {
             },
             ko.unwrap(valueAccessor()) || {}
         );
+        
+        if (s2opts.plainText) {
+            s2opts.templateResult = s2opts.templateSelection = function (item) { return $('<span></span>').text(item.text || ''); };
+            delete s2opts.plainText;
+        }
         // Always use closest modal as dropdownParent if element is inside a modal
         if ($(el).closest('.modal').length) {
             s2opts.dropdownParent = $(el).closest('.modal');
