@@ -9239,6 +9239,7 @@ var reportViewModel = function (options) {
 				if (self.useStoredProc()) {
 					col = _.find(self.SelectedFields(), function (x) { return matchColumnName(x.procColumnName, e.ColumnName); });
 					e.hideStoredProcColumn = (col ? col.disabled() : false);
+					if (col) col.hideStoredProcColumn = e.hideStoredProcColumn;
 				}
 				else if (e.FormatType == 'Json') {
 					col = _.find(self.SelectedFields(), function (x) { return matchColumnName(x.jsonColumnName, e.ColumnName); });
@@ -10119,6 +10120,15 @@ var reportViewModel = function (options) {
 			renderedHtml = renderedHtml.replace(/<div[^>]*style="[^"]*cursor:\s*(?:col|row)-resize[^"]*"[^>]*>[\s\S]*?<\/div>/g, "");
 
 			return renderedHtml;
+		}
+		if (self.useStoredProc()) {
+			var procOrder = _.sortBy(_.map(result.ReportData.Columns, function (c, i) {
+				var p = _.findIndex(self.SelectedFields(), function (x) { return matchColumnName(x.procColumnName, c.ColumnName); });
+				return { i: i, p: p < 0 ? Infinity : p };
+			}), 'p');
+			var procReorder = function (arr) { return _.map(procOrder, function (o) { return arr[o.i]; }); };
+			result.ReportData.Columns = procReorder(result.ReportData.Columns);
+			_.forEach(result.ReportData.Rows, function (r) { r.Items = procReorder(r.Items); });
 		}
 		self.ReportColumns(result.ReportData.Columns);
 		var altPivotIdx = _.findIndex(self.SelectedFields(), function (f) { return f.selectedAggregate() == 'Pivot'; });

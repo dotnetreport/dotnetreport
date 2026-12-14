@@ -3563,6 +3563,7 @@ namespace ReportBuilder.Web.Models
             var dt = data.dt;
             bool isFilterDetail = false;
             if (pivot) dt = Transpose(dt);
+            ApplyStoredProcColumns(dt, qry.sql, columns);
 
             if (columns?.Count > 0)
             {
@@ -4100,6 +4101,15 @@ namespace ReportBuilder.Web.Models
             return candidate;
         }
 
+        private static void ApplyStoredProcColumns(DataTable dt, string sql, List<ReportHeaderColumn> columns)
+        {
+            if (columns == null || sql == null || !(sql.StartsWith("EXEC") || sql.StartsWith("CALL"))) return;
+            foreach (var col in columns.Where(c => c.hideStoredProcColumn && dt.Columns.Contains(c.fieldName))) dt.Columns.Remove(col.fieldName);
+            columns.RemoveAll(c => c.hideStoredProcColumn);
+            var ordinal = 0;
+            foreach (var col in columns.Where(c => !string.IsNullOrEmpty(c.fieldName) && dt.Columns.Contains(c.fieldName))) dt.Columns[col.fieldName].SetOrdinal(ordinal++);
+        }
+
         private async static Task<DataTable> BuildExportData(string reportSql, string connectKey, string expandSqls = null, List<ReportHeaderColumn> columns = null, bool pivot = false, string pivotColumn = null, string pivotFunction = null)
         {
 
@@ -4114,6 +4124,7 @@ namespace ReportBuilder.Web.Models
 
 
             if (pivot) dt = Transpose(dt);
+            ApplyStoredProcColumns(dt, qry.sql, columns);
 
             if (columns?.Count > 0)
             {
