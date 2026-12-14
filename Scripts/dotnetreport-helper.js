@@ -467,7 +467,7 @@ ko.bindingHandlers.select2Value = {
     },
     update: function (element, valueAccessor) {
         var value = ko.unwrap(valueAccessor());
-        $(element).val(value ? value.id : null).trigger('change');
+        if (value && value.id != null) $(element).val(value.id).trigger('change'); else $(element).trigger('change.select2');
     }
 };
 

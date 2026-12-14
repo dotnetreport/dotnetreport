@@ -874,6 +874,7 @@ function drFlyPill(filter, reportVm) {
 	filter.tryCloseFlyEditor = function () {
 		var rows = $('[data-fly-filter-id="' + filter.uiId + '"]');
 		var row = rows.filter(':visible').length ? rows.filter(':visible') : rows;
+		if (document.activeElement && row.find(document.activeElement).length) $(document.activeElement).trigger('change');
 		var ok = true;
 		row.find('.dr-fly-editor').find('input, select').each(function () {
 			var valid = reportVm && reportVm.isInputValid ? reportVm.isInputValid(this) : true;
@@ -1836,7 +1837,7 @@ var footerDesigner = function (options) {
 // Attaches the text autocomplete to a filter's inputs. Re-runnable, because the run view renders
 // its own copy of the inputs after the designer has already wired up its own.
 function attachFilterLookup(options, field, filter) {
-	if (!field || !field.fieldId || field.hasForeignKey || field.fieldType != 'Varchar') return;
+	if (!field || !field.fieldId || field.isProcParameter || field.hasForeignKey || field.fieldType != 'Varchar') return;
 	var attempts = 0;
 	var trySetupLookup = function () {
 		attempts++;
@@ -6868,7 +6869,21 @@ var reportViewModel = function (options) {
 			e.Value.subscribe(function (value) {
 				e.fmtValue(value)
 			})
-			e.Field = {
+			if (!e.ValueIn) {
+				e.Value2 = ko.observable(null);
+				e.fmtValue2 = ko.observable(null);
+				e.Valuetime = ko.observable();
+				e.Valuetime2 = ko.observable();
+				e.ValueIn = ko.observableArray([]);
+				e.ParentIn = ko.observableArray([]);
+				e.ParentList = ko.observableArray([]);
+				e.SearchLookupList = function () { };
+				e.SearchParentList = function () { };
+				e.SelectAllLookup = function () { e.ValueIn(_.map(e.LookupList(), 'id')); };
+				e.IsConditionalFilter = false;
+			}
+			e.ValueIn(e.Operator() == 'in' && e.Value() ? String(e.Value()).split(',') : []);
+			var prmField = {
 				fieldId: e.Id,
 				hasForeignKey: e.ForeignKey,
 				fieldType: e.ParameterDataTypeString,
@@ -6876,17 +6891,20 @@ var reportViewModel = function (options) {
 				dateFormat: ko.observable(),
 				fieldFormat: ko.observable(),
 				uiId: generateUniqueId(),
-			}
-			e.Field.fieldFilter = e.operators;
-			e.Field.selectedFilterName = e.DisplayName;
-			e.Field.forced = false;
+				isProcParameter: true
+			};
+			prmField.fieldFilter = e.operators;
+			prmField.selectedFilterName = e.DisplayName;
+			prmField.forced = false;
 			e.filterOnFly = ko.observable(match ? match.FilterOnFly === true : false);
-			e.Field.filterOnFly = e.filterOnFly;
+			prmField.filterOnFly = e.filterOnFly;
+			e.Field = ko.observable(prmField);
 			e.Apply = ko.observable(true);
 			e.LookupList = ko.observableArray([]);
 			if (e.Value()) {
-				e.LookupList.push({ id: e.Value(), text: e.Value() });
+				_.forEach(e.ValueIn().length ? e.ValueIn() : [e.Value()], function (v) { e.LookupList.push({ id: v, text: v }); });
 			}
+			if (!e.openFlyEditor) drFlyPill(e, self);
 			if (e.ForeignKey) {
 				ajaxcall({
 					url: options.apiUrl,
@@ -8736,7 +8754,7 @@ var reportViewModel = function (options) {
 					UseDefault: flyNotApplied ? true : x.Operator() == 'is default',
 					ParameterId: x.Id,
 					ParameterName: x.ParameterName,
-					Value: flyNotApplied ? x.ParameterValue : (x.Operator() == 'in' ? (Array.isArray(x.ValueIn) ? x.ValueIn : [x.Value()]).join(",") : x.Value()),
+					Value: flyNotApplied ? x.ParameterValue : (x.Operator() == 'in' ? (ko.unwrap(x.ValueIn) && ko.unwrap(x.ValueIn).length ? ko.unwrap(x.ValueIn) : [x.Value()]).join(",") : x.Value()),
 					Operator: flyNotApplied ? 'is default' : x.Operator(),
 					FilterOnFly: x.filterOnFly ? x.filterOnFly() === true : false
 				}
