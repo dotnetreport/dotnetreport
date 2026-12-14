@@ -1577,6 +1577,7 @@ namespace ReportBuilder.Web.Models
                 if (width.EndsWith("px") && double.TryParse(width.Replace("px", ""), out pxValue) && pxValue > 0)
                 {
                     ws.Column(colstart + i).Width = pxValue / 7;
+                    ws.Cells[ws.Dimension.Start.Row, colstart + i, ws.Dimension.End.Row, colstart + i].Style.WrapText = true;
                 }
             }
         }
@@ -3317,6 +3318,7 @@ namespace ReportBuilder.Web.Models
                 .Where(dc => !outerGroupColumns.Contains(dc.ColumnName))
                 .ToList();
             int nonGroupColCount = nonGroupDtColumns.Count;
+            var detailColumns = columns?.Where(c => !outerGroupColumns.Contains(DtName(c))).ToList();
             int currentRow = rowstart;
 
             void WriteHeaderRow()
@@ -3496,7 +3498,7 @@ namespace ReportBuilder.Web.Models
                 WriteLevel(dt.AsEnumerable().ToList(), 0);
                 if (includeGrandTotal && allRows.Any())
                     WriteSubTotalRow(allRows, true);
-                ApplyColumnWidths(ws, colstart, dt.Columns.Count, columns);
+                ApplyColumnWidths(ws, colstart, nonGroupColCount, detailColumns);
                 return;
             }
 
@@ -3547,7 +3549,7 @@ namespace ReportBuilder.Web.Models
             if (includeGrandTotal && allRows.Any())
                 WriteSubTotalRow(allRows, true);
 
-            ApplyColumnWidths(ws, colstart, dt.Columns.Count, columns);
+            ApplyColumnWidths(ws, colstart, nonGroupColCount, detailColumns);
         }
 
         public static async Task<byte[]> GetExcelFile(string reportSql, string connectKey, string reportName, string chartData = null, bool allExpanded = false,bool hasSubreports =false,
