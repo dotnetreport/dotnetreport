@@ -1635,7 +1635,7 @@
                     <div class="form-group row">
                         <label class="col-sm-5 col-md-5 control-label">Link to this URL</label>
                         <div class="col-sm-7 col-md-7">
-                            <input type="text" class="form-control" required placeholder="Enter a url to open" data-bind="value: LinkToUrl" title="Valid URL needs to start with http:// or https://">
+                            <div class="input-group"><input type="text" class="form-control" required placeholder="Enter a url to open" data-bind="value: LinkToUrl"><button type="button" class="btn btn-outline-secondary" tabindex="-1" data-bind="bsPopover: { trigger: 'focus', placement: 'bottom', html: true, container: '#linkModal', content: '<div style=\'font-size:12px\'><code>https://site.com/Orders</code> a full URL<br><code>/Orders</code> a page on this site<br><code>/Orders/Details/{value}</code> {value} is replaced by the field value<div class=\'text-muted mt-1\'>Or leave out {value} and check Send field value as Query Parameter, e.g. /Orders/Details?id=10249</div></div>' }"><i class="fa fa-question-circle"></i></button></div>
                         </div>
                     </div>
                     <div class="checkbox">

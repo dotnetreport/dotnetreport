@@ -9685,7 +9685,10 @@ var reportViewModel = function (options) {
 						})(linkItem, r.Value);
 					}
 					else {
-						link = linkItem.LinkToUrl + (linkItem.SendAsQueryParameter ? ('?' + linkItem.QueryParameterName + '=' + (r.LabelValue ? r.LabelValue.replace(/['"]+/g, '') : '')) : '');
+						var val = r.LabelValue ? r.LabelValue.replace(/['"]+/g, '') : '';
+						link = /\{value\}/i.test(linkItem.LinkToUrl || '')
+							? linkItem.LinkToUrl.replace(/\{value\}/gi, encodeURIComponent(val))
+							: linkItem.LinkToUrl + (linkItem.SendAsQueryParameter ? '?' + linkItem.QueryParameterName + '=' + val : '');
 					}
 					r.LinkTo = /^(javascript|data|vbscript):/i.test((link || '').replace(/[\u0000-\u0020]+/g, '')) ? '#' : link;
 

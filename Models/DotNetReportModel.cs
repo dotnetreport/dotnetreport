@@ -1513,7 +1513,11 @@ namespace ReportBuilder.Web.Models
                         if (!string.IsNullOrEmpty(cellValue))
                         {
                             var increment = rowstart==3 ? 1 : 0;
-                            var hyperlinkAddress = formatColumn.LinkFieldItem.SendAsQueryParameter ? $"{formatColumn.LinkFieldItem.LinkToUrl}?{formatColumn.LinkFieldItem.QueryParameterName}={cellValue}" : formatColumn.LinkFieldItem.LinkToUrl;
+                            var url = formatColumn.LinkFieldItem.LinkToUrl;
+                            var val = cellValue.Replace("'", "").Replace("\"", "");
+                            var hyperlinkAddress = Regex.IsMatch(url, @"\{value\}", RegexOptions.IgnoreCase)
+                                ? Regex.Replace(url, @"\{value\}", Uri.EscapeDataString(val), RegexOptions.IgnoreCase)
+                                : formatColumn.LinkFieldItem.SendAsQueryParameter ? $"{url}?{formatColumn.LinkFieldItem.QueryParameterName}={cellValue}" : url;
                             var linkUri = BuildHyperlinkUri(hyperlinkAddress);
                             if (linkUri != null)
                             {
