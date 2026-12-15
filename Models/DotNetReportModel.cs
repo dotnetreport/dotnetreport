@@ -529,6 +529,7 @@ namespace ReportBuilder.Web.Models
         public string fieldName { get; set; }
         public string fieldLabel { get; set; }
         public string fieldLabel2 { get; set; }
+        public ReportHeaderColumn Copy() => (ReportHeaderColumn)MemberwiseClone();
         public bool hideStoredProcColumn { get; set; }
         public int? decimalPlacesDigit { get; set; }
         public string fieldAlign { get; set; }
@@ -3594,6 +3595,8 @@ namespace ReportBuilder.Web.Models
                 }
             }
 
+            AlignPivotColumns(dt, columns);
+
             using (ExcelPackage xp = new ExcelPackage())
             {
                 ExcelWorksheet ws = xp.Workbook.Worksheets.Add(reportName);
@@ -4112,6 +4115,26 @@ namespace ReportBuilder.Web.Models
             foreach (var col in columns.Where(c => !string.IsNullOrEmpty(c.fieldName) && dt.Columns.Contains(c.fieldName))) dt.Columns[col.fieldName].SetOrdinal(ordinal++);
         }
 
+        private static void AlignPivotColumns(DataTable dt, List<ReportHeaderColumn> columns)
+        {
+            ReportHeaderColumn Field(string name) => columns?.FirstOrDefault(c => c.fieldName == name);
+            string Prefix(string name) => name.Substring(0, name.LastIndexOf('|') + 1);
+            var names = dt.Columns.Cast<DataColumn>().Select(c => c.ColumnName).ToList();
+            if (!names.Any(n => Prefix(n) != "" && Field(n) == null && Field(n.Substring(Prefix(n).Length)) != null)) return;
+
+            var aligned = names.Select(n =>
+            {
+                if (Field(n) != null) return Field(n);
+                var value = n.Substring(Prefix(n).Length);
+                var col = Field(value)?.Copy() ?? new ReportHeaderColumn();
+                col.fieldLabel = Prefix(n) + (string.IsNullOrEmpty(col.fieldLabel) ? value : col.fieldLabel);
+                col.fieldName = n;
+                return col;
+            }).ToList();
+            columns.Clear();
+            columns.AddRange(aligned);
+        }
+
         private async static Task<DataTable> BuildExportData(string reportSql, string connectKey, string expandSqls = null, List<ReportHeaderColumn> columns = null, bool pivot = false, string pivotColumn = null, string pivotFunction = null)
         {
 
@@ -4164,6 +4187,7 @@ namespace ReportBuilder.Web.Models
                     dt = PushDatasetIntoDataTable(dt, ds, pivotColumn, pivotFunction, expandSqls);
                 }
             }
+            AlignPivotColumns(dt, columns);
 
             return dt;
         }
