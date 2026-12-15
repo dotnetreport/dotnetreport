@@ -11944,6 +11944,11 @@ var reportViewModel = function (options) {
 			});
 		}
 
+		function chartColumnName(col) {
+			var label = col.fieldLabel();
+			return label ? col.ColumnName.slice(0, col.ColumnName.lastIndexOf('|') + 1) + label : col.ColumnName;
+		}
+
 		var subGroups = [];
 		var valColumns = [];
 		var series = {};
@@ -11960,7 +11965,7 @@ var reportViewModel = function (options) {
 					name: e.fieldLabel() || e.ColumnName
 				});
 			} else if (e.IsNumeric && !e.groupInGraph()) {
-				valColumns.push({ index: valColumns.length + 1, column: e.fieldLabel() || e.ColumnName }); // position in the chart row, which skips columns not plotted
+				valColumns.push({ index: valColumns.length + 1, column: chartColumnName(e) }); // position in the chart row, which skips columns not plotted
 				if (e.seriesType() != self.comboChartType()) series[valColumns.length - 1] = { type: e.seriesType() };
 			} else if (!e.groupInGraph() && self.ReportType() == 'Treemap') {
 				data.columns.push({
@@ -11985,7 +11990,7 @@ var reportViewModel = function (options) {
 				if (i > 0 && e.IsNumeric && !e.groupInGraph()) {
 					data.columns.push({
 						type: 'number',
-						name: e.fieldLabel() || e.ColumnName
+						name: chartColumnName(e)
 					});
 				}
 			});
@@ -12659,7 +12664,7 @@ var reportViewModel = function (options) {
 			var indicatorCols = [];
 			_.forEach(reportData.Columns, function (col, i) {
 				if (i > 0 && col.IsNumeric && !col.groupInGraph()) {
-					indicatorCols.push({ index: i, name: col.fieldLabel() || col.ColumnName });
+					indicatorCols.push({ index: i, name: chartColumnName(col) });
 				}
 			});
 
