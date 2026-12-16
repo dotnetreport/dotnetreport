@@ -531,7 +531,7 @@ function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEma
 		});
 	};
 
-	self.getTimezones();
+	if (getTimeZonesUrl !== false) self.getTimezones();
 	self.getPageOption = function (format) {
 		if (appSettings.showPageSize) {
 			let context = null;
@@ -853,6 +853,22 @@ function drFilterSummary(filter) {
 	};
 }
 
+function drOutsideClick(isOutside, close) {
+	var outside = false;
+	var down = function (event) { outside = isOutside(event); };
+	var click = function () {
+		if (!outside) return;
+		outside = false;
+		close();
+	};
+	return function (on) {
+		var change = on ? 'addEventListener' : 'removeEventListener';
+		outside = false;
+		document[change]('mousedown', down, true);
+		document[change]('click', click, true);
+	};
+}
+
 function drFlyPill(filter, reportVm) {
 	if (!filter.uiId) filter.uiId = generateUniqueId();
 	if (!filter.valueText) drFilterSummary(filter);
@@ -885,16 +901,11 @@ function drFlyPill(filter, reportVm) {
 		filter.flyEditing(false);
 		if (flyState() !== flySnapshot && typeof flyRunner === 'function') flyRunner();
 	};
-	var closeFlyOnOutsideClick = function (event) {
+	filter.flyEditing.subscribe(drOutsideClick(function (event) {
 		var rows = document.querySelectorAll('[data-fly-filter-id="' + filter.uiId + '"]');
-		if (!rows.length || _.some(rows, function (row) { return row.contains(event.target); })) return;
-		if ($(event.target).closest('.select2-container, .select2-dropdown, .ui-datepicker, .datepicker, .ui-autocomplete, .tribute-container, .popover').length) return;
-		filter.tryCloseFlyEditor();
-	};
-	filter.flyEditing.subscribe(function (on) {
-		document.removeEventListener('mousedown', closeFlyOnOutsideClick, true);
-		if (on) document.addEventListener('mousedown', closeFlyOnOutsideClick, true);
-	});
+		if (!rows.length || _.some(rows, function (row) { return row.contains(event.target); })) return false;
+		return !$(event.target).closest('.select2-container, .select2-dropdown, .ui-datepicker, .datepicker, .ui-autocomplete, .tribute-container, .popover').length;
+	}, function () { filter.tryCloseFlyEditor(); }));
 }
 
 function filterGroupViewModel(args) {
@@ -1072,16 +1083,11 @@ function filterGroupViewModel(args) {
 			});
 			if (ok) filter.editing(false);
 		};
-		var closeOnOutsideClick = function (event) {
+		var watchOutsideClicks = drOutsideClick(function (event) {
 			var rows = document.querySelectorAll('[data-filter-id="' + filter.uiId + '"]');
-			if (!rows.length || _.some(rows, function (row) { return row.contains(event.target); })) return;
-			if ($(event.target).closest('.select2-container, .select2-dropdown, .ui-datepicker, .datepicker, .ui-autocomplete, .tribute-container, .dr-format-panel, .popover').length) return;
-			filter.tryFinishEditing();
-		};
-		var watchOutsideClicks = function (on) {
-			document.removeEventListener('mousedown', closeOnOutsideClick, true);
-			if (on) document.addEventListener('mousedown', closeOnOutsideClick, true);
-		};
+			if (!rows.length || _.some(rows, function (row) { return row.contains(event.target); })) return false;
+			return !$(event.target).closest('.select2-container, .select2-dropdown, .ui-datepicker, .datepicker, .ui-autocomplete, .tribute-container, .dr-format-panel, .popover').length;
+		}, function () { filter.tryFinishEditing(); });
 		filter.editing.subscribe(watchOutsideClicks);
 		watchOutsideClicks(filter.editing());
 
@@ -3442,6 +3448,7 @@ var reportViewModel = function (options) {
 	self.StoredProcId = ko.observable();
 	self.Parameters = ko.observableArray([]);
 	self.showParameters = ko.observable(true);
+	self.isPrintPage = function () { return options.printPage === true || self.ReportMode() === 'print'; };
 	self.pager = new pagerViewModel();
 	self.currentSql = ko.observable();
 	self.currentConnectKey = ko.observable();
@@ -5685,7 +5692,7 @@ var reportViewModel = function (options) {
 				item.tableId !== undefined && item.tableId !== null && item.tableId != 0;
 		});
 	});
-	self.scheduleBuilder = new scheduleBuilder(self.userIdForSchedule, options.getTimeZonesUrl, self.appSettings, options.apiUrl, options.previewEmailListUrl);
+	self.scheduleBuilder = new scheduleBuilder(self.userIdForSchedule, self.isPrintPage() ? false : options.getTimeZonesUrl, self.appSettings, options.apiUrl, options.previewEmailListUrl);
 
 	self.ManageFolder = {
 		FolderName: ko.observable(),
@@ -6905,7 +6912,7 @@ var reportViewModel = function (options) {
 				_.forEach(e.ValueIn().length ? e.ValueIn() : [e.Value()], function (v) { e.LookupList.push({ id: v, text: v }); });
 			}
 			if (!e.openFlyEditor) drFlyPill(e, self);
-			if (e.ForeignKey) {
+			if (e.ForeignKey && !self.isPrintPage()) {
 				ajaxcall({
 					url: options.apiUrl,
 					data: {
@@ -6922,7 +6929,16 @@ var reportViewModel = function (options) {
 					}).done(function (list) {
 						if (list.d) { list = list.d; }
 						if (list.result) { list = list.result; }
-						e.LookupList(list);
+						var saved = e.Value(), savedIn = e.ValueIn().slice();
+						var chosen = savedIn.length ? savedIn : saved ? [saved] : [];
+						var missing = _.reject(chosen, function (v) { return _.some(list, function (x) { return String(x.id) === String(v); }); });
+						e.LookupList(list.concat(_.map(missing, function (v) { return { id: v, text: v }; })));
+						if (saved && !e.Value()) e.Value(saved);
+						if (savedIn.length) {
+							e.ValueIn(_.map(savedIn, function (v) {
+								return _.find(e.LookupList(), function (x) { return String(x.id) === String(v); }).id;
+							}));
+						}
 					});
 				});
 			}
@@ -9781,6 +9797,7 @@ var reportViewModel = function (options) {
 								runReportApiUrl: options.runReportApiUrl,
 								apiUrl: options.apiUrl,
 								reportMode: "subreport",
+								printPage: self.isPrintPage(),
 								reportSql: linkedReport.ReportSql,
 								reportId: linkItem.LinkedToReportId,
 								reportConnect: linkedReport.ConnectKey,
@@ -10905,8 +10922,12 @@ var reportViewModel = function (options) {
 	}
 	self.ChartDrillDownData = ko.observable();
 
+	self._queryRun = 0;
 	self.ExecuteReportQuery = function (reportSql, connectKey, reportSeries, isPageSizeClick=false, previewOnly=false) {
 		if (!reportSql || !connectKey) return;
+		self._queryRun++;
+		self.currentSql(reportSql);
+		self.currentConnectKey(connectKey);
 		if (self.isMatrix()) return self.ExecuteMatrixQuery(reportSql, connectKey);
 		self.ChartData('');
 		var _prevReportData = self.ReportResult().ReportData();
@@ -10944,6 +10965,7 @@ var reportViewModel = function (options) {
 			}
 			self.pager.pageSize(_defaultSize);
 		}
+		var queryRun = ++self._queryRun;
 		return ajaxcall({
 			url: options.execReportUrl,
 			type: "POST",
@@ -10967,6 +10989,7 @@ var reportViewModel = function (options) {
 			noBlocking: self.ReportMode() == 'dashboard' || self.activeDesign() || self.ReportMode() == 'subreport'
 		}).done(function (result) {
 			self.activeDesignRunning = false;
+			if (queryRun !== self._queryRun) return;
 			if (result.d) { result = result.d; }
 			if (result.result) { result = result.result; }
 			self._suppressReportChanged = true;
@@ -13569,7 +13592,7 @@ var reportViewModel = function (options) {
 					if (onFly) filterFieldsOnFly.push({ fieldId: e.FieldId });
 
 					if (group == null) group = self.FilterGroups()[0];
-					group.AddFilter(e, onFly, self.ReportMode() === 'print');
+					group.AddFilter(e, onFly, self.isPrintPage());
 				}
 
 				addSavedFilters(e.Filters, group);
@@ -13586,7 +13609,7 @@ var reportViewModel = function (options) {
 						e.FieldId = e.Field.fieldId;
 						e.Value1 = e.Value;
 						filterFieldsOnFly.push(match[0]);
-						self.FilterGroups()[0].AddFilter(e, true, self.ReportMode()==='print');
+						self.FilterGroups()[0].AddFilter(e, true, self.isPrintPage());
 					}
 				});
 			}
@@ -13727,6 +13750,10 @@ var reportViewModel = function (options) {
 
 	// reportFilters: load the report's own filters, not the user's saved ones (for editing)
 	self.LoadReport = function (reportId, filterOnFly, reportSeries, dontBlock, buildSql, reportFilters) {
+		if (reportId != self.ReportID()) {
+			self.currentSql('');
+			self._queryRun++;
+		}
 		self.SelectedTable(null);
 		self.isFormulaField(false);
 		self.isFunctionField(false);
