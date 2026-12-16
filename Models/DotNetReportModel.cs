@@ -5172,7 +5172,8 @@ namespace ReportBuilder.Web.Models
                         Bold = new Bold(),
                     }, new Text(reportName)));
                     header.ParagraphProperties = new ParagraphProperties(new Justification() { Val = JustificationValues.Center });
-                    if (!hideReportName) body.AppendChild(header);
+                    bool nameInHeader = hasCustomHtml && hasHeaderHtml && headerHtml.Contains("{report.name}");
+                    if (!hideReportName && !nameInHeader) body.AppendChild(header);
 
                     // Add filter details if present
                     if (!string.IsNullOrEmpty(filterDetailsText))
@@ -5947,17 +5948,22 @@ namespace ReportBuilder.Web.Models
 
             if (allRules.Count == 0) return customHtml;
 
-            var allElements = doc.DocumentNode.SelectNodes("//*[@class or @id]");
+            var allElements = doc.DocumentNode.SelectNodes("//*");
             if (allElements == null) return customHtml;
 
             var orderedRules = allRules.OrderBy(r => r.Specificity).ThenBy(r => r.Order).ToList();
+            var rulesByElement = new Dictionary<string, List<CssRule>>();
 
             foreach (var el in allElements)
             {
                 var normal = new Dictionary<string, string>();
                 var important = new Dictionary<string, string>();
 
-                foreach (var rule in orderedRules)
+                var key = $"{el.Name}|{el.GetAttributeValue("id", "")}|{el.GetAttributeValue("class", "")}";
+                if (!rulesByElement.TryGetValue(key, out var candidates))
+                    rulesByElement[key] = candidates = orderedRules.Where(r => MatchesSimple(r, el)).ToList();
+
+                foreach (var rule in candidates)
                 {
                     if (!RuleMatches(rule, el)) continue;
 
@@ -6209,6 +6215,7 @@ namespace ReportBuilder.Web.Models
         {
             customHtml = ApplyExternalCssInline(customHtml, GetWordReportCss());
             customHtml = RemoveHiddenElementsForWord(customHtml);
+            if (addTableBorders) customHtml = ApplyInheritedStylesForWord(customHtml);
             var doc = new HtmlAgilityPack.HtmlDocument();
             doc.LoadHtml(customHtml);
             string result = doc.DocumentNode.OuterHtml;
@@ -6218,7 +6225,7 @@ namespace ReportBuilder.Web.Models
             result = ConvertGridToTable(result);
             result = ConvertAutoMarginToTable(result);
             result = TightenTableCellsForWord(result);
-            if (addTableBorders) result = EnsureTableBordersForWord(result);
+            if (addTableBorders) result = KeepTableSpacingForWord(EnsureTableBordersForWord(result));
             result = WrapPlainBackgroundDivsInTable(result); // *** naya step ***
             result = EnsureTableBackgroundCompat(result);
             result = FixImageSizingForWord(result);
@@ -6685,17 +6692,94 @@ namespace ReportBuilder.Web.Models
             {
                 var tableStyle = table.GetAttributeValue("style", "");
                 if (tableStyle.IndexOf("border-collapse", StringComparison.OrdinalIgnoreCase) < 0)
-                    tableStyle = (tableStyle + " border-collapse:collapse;").Trim();
+                    tableStyle = "border-collapse:collapse; " + tableStyle;
                 table.SetAttributeValue("style", tableStyle);
 
-                foreach (var cell in table.Descendants().Where(n => n.Name == "td" || n.Name == "th"))
+                var classes = table.GetAttributeValue("class", "").Split(' ');
+                if (!classes.Contains("table") || classes.Contains("table-borderless")) continue;
+
+                foreach (var cell in table.Descendants().Where(n => (n.Name == "td" || n.Name == "th") && n.Ancestors("table").First() == table))
                 {
                     var style = cell.GetAttributeValue("style", "");
                     // Respect a border the stylesheet already supplied, whatever form it took.
                     if (Regex.IsMatch(style, @"(^|;)\s*border(-(top|right|bottom|left))?\s*:", RegexOptions.IgnoreCase)) continue;
-                    cell.SetAttributeValue("style", $"{style} border:{defaultBorder};".Trim());
+                    cell.SetAttributeValue("style", $"border:{defaultBorder}; {style}".Trim());
                 }
             }
+
+            return doc.DocumentNode.OuterHtml;
+        }
+
+        private static string ApplyInheritedStylesForWord(string customHtml)
+        {
+            var doc = new HtmlAgilityPack.HtmlDocument();
+            doc.LoadHtml(customHtml);
+
+            var elements = doc.DocumentNode.SelectNodes("//p | //div | //span | //td | //th | //li");
+            if (elements == null) return customHtml;
+
+            var headingSizes = new Dictionary<string, string> { ["h1"] = "24pt", ["h2"] = "18pt", ["h3"] = "13.5pt", ["h4"] = "12pt", ["h5"] = "10pt", ["h6"] = "7.5pt" };
+
+            foreach (var el in elements)
+            {
+                var style = el.GetAttributeValue("style", "");
+                var added = "";
+                foreach (var property in new[] { "font-family", "font-size" })
+                {
+                    if (!string.IsNullOrEmpty(ExtractStyleValue(style, property))) continue;
+                    var inherited = el.Ancestors().Select(a => ExtractStyleValue(a.GetAttributeValue("style", ""), property)
+                        ?? (property == "font-size" && headingSizes.TryGetValue(a.Name, out var size) ? size : null)).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+                    if (inherited == null || (property == "font-size" && ToPixels(inherited) <= 0)) continue;
+                    added += $"{property}:{inherited}; ";
+                }
+                if (el.Name == "p" && !Regex.IsMatch(style, @"(^|;)\s*margin(-bottom)?\s*:", RegexOptions.IgnoreCase)
+                    && !el.Ancestors().Any(a => a.Name == "td" || a.Name == "th" || a.Name == "li" || Regex.IsMatch(a.Name, "^h[1-6]$")))
+                    added += "margin-bottom:12pt; ";
+                if (added != "") el.SetAttributeValue("style", (added + style).Trim());
+            }
+
+            return doc.DocumentNode.OuterHtml;
+        }
+
+        private static string KeepTableSpacingForWord(string customHtml)
+        {
+            var doc = new HtmlAgilityPack.HtmlDocument();
+            doc.LoadHtml(customHtml);
+
+            var tables = doc.DocumentNode.SelectNodes("//table");
+            if (tables == null) return customHtml;
+
+            double Margin(HtmlNode table, string side)
+            {
+                var style = table.GetAttributeValue("style", "");
+                var own = ExtractStyleValue(style, "margin-" + side);
+                if (!string.IsNullOrEmpty(own)) return ToPixels(own);
+                var all = (ExtractStyleValue(style, "margin") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                return all.Length == 0 ? 0 : ToPixels(side == "bottom" && all.Length > 2 ? all[2] : all[0]);
+            }
+            HtmlNode Sibling(HtmlNode node, Func<HtmlNode, HtmlNode> move)
+            {
+                do { node = move(node); }
+                while (node != null && (node.NodeType == HtmlNodeType.Comment || (node.NodeType == HtmlNodeType.Text && string.IsNullOrWhiteSpace(node.InnerText))));
+                return node;
+            }
+            HtmlNode Spacer(double px)
+            {
+                var pt = Math.Max(1, px * 0.75).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                return HtmlNode.CreateNode($"<p style=\"margin:0; font-size:1pt; line-height:{pt}pt; mso-line-height-rule:exactly;\">&nbsp;</p>");
+            }
+
+            foreach (var table in tables.ToList())
+            {
+                var previous = Sibling(table, n => n.PreviousSibling);
+                var next = Sibling(table, n => n.NextSibling);
+                var afterTable = previous?.Name == "table";
+                var top = Math.Max(Margin(table, "top"), afterTable ? Margin(previous, "bottom") : 0);
+                if (top > 0 || afterTable) table.ParentNode.InsertBefore(Spacer(top), table);
+                if (next != null && next.Name != "table" && Margin(table, "bottom") > 0) table.ParentNode.InsertAfter(Spacer(Margin(table, "bottom")), table);
+            }
+            foreach (var table in tables)
+                table.SetAttributeValue("style", table.GetAttributeValue("style", "").TrimEnd().TrimEnd(';') + "; margin-top:0; margin-bottom:0;");
 
             return doc.DocumentNode.OuterHtml;
         }
@@ -6769,6 +6853,8 @@ namespace ReportBuilder.Web.Models
             var rgb = Regex.Match(color, @"^\s*rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)");
             if (rgb.Success) return string.Concat(Enumerable.Range(1, 3).Select(g => Math.Min(255, int.Parse(rgb.Groups[g].Value)).ToString("X2")));
             var c = color.Trim().TrimStart('#');
+            var named = System.Drawing.Color.FromName(c);
+            if (named.IsKnownColor && !named.IsSystemColor) return named.A == 0 ? null : $"{named.R:X2}{named.G:X2}{named.B:X2}";
             if (c.Length == 3) c = string.Concat(c.Select(ch => new string(ch, 2)));
             return c.Length == 6 && c.All(Uri.IsHexDigit) ? c.ToUpperInvariant() : null;
         }

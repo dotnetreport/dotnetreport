@@ -10623,10 +10623,13 @@ var reportViewModel = function (options) {
 			return root;
 		}
 
-		function generateHeaderRows(node, level, rows, columns, path = [], groupIndex = -1) {
-			if (!rows[level]) rows[level] = [];
+		function treeDepth(node) {
+			return _.max([0].concat(_.map(node.children, function (c) { return 1 + treeDepth(c); })));
+		}
 
+		function generateHeaderRows(node, level, rows, columns, depth, groupIndex = -1) {
 			let keys = Object.keys(node.children);
+			if (keys.length && !rows[level]) rows[level] = [];
 
 			keys.forEach((fullKey, idx) => {
 				let child = node.children[fullKey];
@@ -10640,11 +10643,11 @@ var reportViewModel = function (options) {
 				rows[level].push({
 					label: lbl,
 					colspan: child.colspan,
-					rowspan: Object.keys(child.children).length ? 1 : (rows.length - level),
+					rowspan: Object.keys(child.children).length ? 1 : (depth - level),
 					group: nextGroup
 				});
 
-				generateHeaderRows(child, level + 1, rows, columns, parts, nextGroup);
+				generateHeaderRows(child, level + 1, rows, columns, depth, nextGroup);
 			});
 		}
 
@@ -10667,7 +10670,7 @@ var reportViewModel = function (options) {
 			computeSpan(tree);
 
 			let headerRows = [];
-			generateHeaderRows(tree, 0, headerRows, pivotColumns);
+			generateHeaderRows(tree, 0, headerRows, pivotColumns, treeDepth(tree));
 
 			let html = '';
 			html += '<tr>';
@@ -13559,6 +13562,15 @@ var reportViewModel = function (options) {
 			sr.hideTitle = ko.observable(sr.hideTitle || false);
 			sr.hidePager = ko.observable(sr.hidePager || false);
 			return sr;
+		});
+		var linkedFields = self.linkedReportFields();
+		var isLinked = function (sr, l) { return l.reportId == sr.reportId && (l.fieldId || 0) == (sr.fieldId || 0); };
+		_.forEach(loadedSubReports, function (sr) {
+			if (_.some(linkedFields, function (l) { return isLinked(sr, l); })) return;
+			var free = _.filter(linkedFields, function (l) {
+				return l.reportId == sr.reportId && !_.some(loadedSubReports, function (x) { return isLinked(x, l); });
+			});
+			if (free.length == 1) sr.fieldId = free[0].fieldId;
 		});
 		self.subReports(loadedSubReports);
 		self.customJoins(reportSettings.customJoins || []);
