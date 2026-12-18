@@ -11139,8 +11139,8 @@ var reportViewModel = function (options) {
 		const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
 			attribution: '&copy; OpenStreetMap contributors'
 		});
-		const grayLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-			attribution: '&copy; OpenStreetMap, &copy; CartoDB'
+		const grayLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+			attribution: 'Tiles &copy; Esri', maxNativeZoom: 16
 		});
 		const satelliteLayer = L.tileLayer(
 			'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -12581,7 +12581,7 @@ var reportViewModel = function (options) {
 				if (parentName) {
 					childNames[itemName] = parentName;
 					if (!nodeMap[parentName]) {
-						nodeMap[parentName] = { name: parentName, value: 0, children: [] };
+						nodeMap[parentName] = { name: parentName, value: null, children: [] };
 					}
 					parentNames[parentName] = true;
 				}
@@ -12935,7 +12935,7 @@ var reportViewModel = function (options) {
 			window.chartImageUrl = img;
 		});
 
-		var noAxisChart = ['Treemap', 'Radar', 'Polar', 'Gauge', 'Funnel'].indexOf(self.ReportType()) >= 0;
+		var noAxisChart = ['Pie', 'Treemap', 'Radar', 'Polar', 'Gauge', 'Funnel'].indexOf(self.ReportType()) >= 0;
 		if (['Treemap', 'Radar', 'Polar', 'Gauge'].indexOf(self.ReportType()) < 0) {
 			chart.off('click');
 			chart.on('click', function (params) {
