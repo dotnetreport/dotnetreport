@@ -86,6 +86,8 @@ namespace ReportBuilder.Web.Controllers
             settings.Permissions = new List<string>(); // optional, ex { DotNetReportPermissions.ManageAccess }
             settings.DataFilters = new { }; // add global data filters to apply as needed https://dotnetreport.com/kb/docs/advance-topics/global-filters/
 
+            DotNetReportSignIn.ApplySignedInUser(HttpContext, settings, _configuration);
+
             // View Only wins over Admin Mode
             if (GetUserPermissions(settings).Contains(DotNetReportPermissions.ViewOnly)) settings.CanUseAdminMode = false;
 

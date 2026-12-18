@@ -1,0 +1,63 @@
+@model ReportBuilder.Web.Controllers.DotNetAccountController.LoginViewModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in - Dotnet Report</title>
+    <link href="~/lib/bootstrap/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="~/lib/font-awesome/css/font-awesome.min.css" rel="stylesheet" />
+    <style>
+        body { background: #f4f6f8; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+        .signin { width: 100%; max-width: 380px; background: #fff; border: 1px solid #dde2e7; border-radius: .5rem; padding: 28px; }
+        .divider { display: flex; align-items: center; gap: 10px; color: #6c757d; font-size: .8rem; margin: 16px 0; }
+        .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid #dde2e7; }
+    </style>
+</head>
+<body>
+    <main class="signin">
+        <img src="~/img/report-logo.png" alt="Dotnet Report" style="width:140px" class="mb-3" />
+        <h1 class="h5 mb-3">Sign in to reports</h1>
+
+        @if (!string.IsNullOrEmpty(Model.Error))
+        {
+            <div class="alert alert-danger py-2 small" role="alert">@Model.Error</div>
+        }
+
+        @if (Model.ShowPassword)
+        {
+            <form method="post" action="@Url.Action("Login")">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                <div class="mb-2">
+                    <label class="form-label small" for="email">Email</label>
+                    <input class="form-control" id="email" name="email" type="email" autocomplete="username" value="@Model.Email" required autofocus />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small" for="password">Password</label>
+                    <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required />
+                </div>
+                <button type="submit" class="btn btn-primary w-100">Sign in</button>
+            </form>
+        }
+
+        @if (Model.ShowPassword && Model.ShowSso)
+        {
+            <div class="divider">or</div>
+        }
+
+        @if (Model.ShowSso)
+        {
+            <a class="btn btn-outline-secondary w-100" href="@Url.Action("Sso", new { returnUrl = Model.ReturnUrl })"><i class="fa fa-key me-1"></i>@Model.SsoButtonText</a>
+        }
+
+        @if (!Model.ShowPassword && !Model.ShowSso)
+        {
+            <p class="text-muted small mb-0">Open reports from your application to sign in.</p>
+        }
+    </main>
+</body>
+</html>

@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authentication.Cookies;
+﻿using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using ReportBuilder.Web.Controllers;
@@ -120,6 +120,8 @@ builder.Services.AddSession(options =>
     options.Cookie.IsEssential = true;
 });
 builder.Services.AddScoped<DotNetUserApiController>();
+builder.Services.AddDotNetReportSignIn(builder.Configuration);
+
 var app = builder.Build();
 
 JobScheduler.Start(); //<--- Add this line manually
@@ -153,7 +155,8 @@ app.UseStaticFiles();
 app.UseRouting();
 app.UseCors();
 
-app.UseAuthentication(); 
+app.UseDotNetReportSignIn();
+
 app.UseAuthorization();
 app.UseSession();
 app.MapControllerRoute(
