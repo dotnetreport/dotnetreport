@@ -1,7 +1,4 @@
-﻿@using Microsoft.AspNetCore.Identity
-@using ReportBuilder.Web.Models;
-@inject SignInManager<IdentityUser> SignInManager
-@inject UserManager<IdentityUser> UserManager
+﻿@using ReportBuilder.Web.Models;
 @{
     var signIn = DotNetReportSignIn.GetSettings(DotNetReportHelper.StaticConfig);
     var embedded = Context.Request.Query["embed"] == "1"

@@ -1,10 +1,8 @@
 ﻿using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Identity;
 using ReportBuilder.Web.Controllers;
 using ReportBuilder.Web.Jobs;
 using ReportBuilder.Web.Models;
-using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 var services = builder.Services;
@@ -18,58 +16,9 @@ var services = builder.Services;
         : Directory.GetCurrentDirectory();
     var dotnetReportConfigPath = Path.Combine(dotnetReportConfigDir, "appsettings.dotnetreport.json");
     builder.Configuration.AddJsonFile(dotnetReportConfigPath, optional: true, reloadOnChange: true);
+    builder.Configuration.AddJsonFile(Path.Combine(dotnetReportConfigDir, "appsettings.signin.json"), optional: true, reloadOnChange: true);
 }
 
-// Add Identity services to the services container.
-services.AddIdentity<IdentityUser, IdentityRole>(options =>
-{
-    // Identity options configuration, like password strength, lockout duration, etc.
-})
-.AddUserStore<DotNetReportUserStore>()
-.AddRoleStore<DotNetReportRoleStore>()
-.AddDefaultTokenProviders();
-
-services.ConfigureApplicationCookie(options =>
-{
-    options.LoginPath = "/Home/Login";
-    options.LogoutPath = "/Home/Logout";
-    options.AccessDeniedPath = "/Home/Index";
-    options.ExpireTimeSpan = TimeSpan.FromDays(365);
-    options.SlidingExpiration = true;
-
-    // Preserve custom claims (AllowSetupPageAccess, AllowAdminMode, etc.) across
-    // Identity's periodic SecurityStampValidator revalidation. Without this, the
-    // validator replaces the cookie principal with a bare one from the user store
-    // after ~30 minutes, stripping all DotNet Report API claims that were set at login.
-    options.Events.OnValidatePrincipal = async context =>
-    {
-        // Capture the original claims before the validator runs
-        var originalClaims = context.Principal?.Claims.ToList();
-
-        // Let Identity's default SecurityStampValidator run
-        var validator = context.HttpContext.RequestServices
-            .GetService<ISecurityStampValidator>();
-        if (validator != null)
-        {
-            await validator.ValidateAsync(context);
-        }
-
-        // If the validator replaced the principal, re-add any custom claims
-        // that were in the original cookie but are missing from the new one
-        if (context.ShouldRenew && originalClaims != null
-            && context.Principal?.Identity is ClaimsIdentity newIdentity)
-        {
-            var newClaimTypes = new HashSet<string>(newIdentity.Claims.Select(c => c.Type));
-            foreach (var claim in originalClaims)
-            {
-                if (!newClaimTypes.Contains(claim.Type))
-                {
-                    newIdentity.AddClaim(claim);
-                }
-            }
-        }
-    };
-});
 services.AddHttpClient();
 services.AddHttpContextAccessor();
 
@@ -91,11 +40,7 @@ var mvc = builder.Services.AddControllersWithViews();
 if (builder.Environment.IsDevelopment()) mvc.AddRazorRuntimeCompilation();
 
 // Configure authentication
-services.AddAuthentication(options =>
-{
-    options.DefaultAuthenticateScheme = IdentityConstants.ApplicationScheme;
-    options.DefaultChallengeScheme = IdentityConstants.ApplicationScheme;
-}).AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
+services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
 {
     options.LoginPath = "/Home/Login";
     options.LogoutPath = "/Home/Logout";
@@ -121,10 +66,11 @@ builder.Services.AddSession(options =>
 });
 builder.Services.AddScoped<DotNetUserApiController>();
 builder.Services.AddDotNetReportSignIn(builder.Configuration);
+builder.Services.AddDotNetReportAppMode(builder.Configuration, builder.Environment);
 
 var app = builder.Build();
 
-JobScheduler.Start(); //<--- Add this line manually
+if (DotNetReportAppMode.RunsJobs) JobScheduler.Start(); //<--- Add this line manually
 
 // Desktop (Electron)
 
@@ -155,7 +101,9 @@ app.UseStaticFiles();
 app.UseRouting();
 app.UseCors();
 
+app.UseDotNetReportAppLink();
 app.UseDotNetReportSignIn();
+app.UseDotNetReportAppMode();
 
 app.UseAuthorization();
 app.UseSession();

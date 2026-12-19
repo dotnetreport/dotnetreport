@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -23,6 +23,12 @@ namespace ReportBuilder.Web.Models
         [JsonPropertyName("multi")] public bool Multi { get; set; }
     }
 
+    public class AccessGrant
+    {
+        public List<string> Roles { get; set; } = new List<string>();
+        public List<string> Users { get; set; } = new List<string>();
+    }
+
     public class DotNetReportSignInSettings
     {
         public string LoginMode { get; set; } = "";
@@ -43,6 +49,7 @@ namespace ReportBuilder.Web.Models
         public List<string> AdminModeRoles { get; set; } = new List<string>();
         public List<string> AdminModeUsers { get; set; } = new List<string>();
         public List<DataFilterRule> DataFilterRules { get; set; } = new List<DataFilterRule>();
+        public Dictionary<string, AccessGrant> AccessGrants { get; set; } = new Dictionary<string, AccessGrant>();
 
         [JsonIgnore] public bool LoadFailed { get; set; }
 
@@ -106,7 +113,7 @@ namespace ReportBuilder.Web.Models
                 {
                     o.Cookie.Name = ".DotNetReport.SignIn";
                     o.Cookie.SameSite = SameSiteMode.None;
-                    o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                    o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
                     o.Cookie.HttpOnly = true;
                     o.ExpireTimeSpan = TimeSpan.FromHours(8);
                     o.SlidingExpiration = true;
@@ -128,9 +135,9 @@ namespace ReportBuilder.Web.Models
                     o.Scope.Add("profile");
                     o.Scope.Add("email");
                     o.CorrelationCookie.SameSite = SameSiteMode.None;
-                    o.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
+                    o.CorrelationCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
                     o.NonceCookie.SameSite = SameSiteMode.None;
-                    o.NonceCookie.SecurePolicy = CookieSecurePolicy.Always;
+                    o.NonceCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
                     o.Events = new OpenIdConnectEvents
                     {
                         OnTicketReceived = ctx =>
@@ -166,7 +173,19 @@ namespace ReportBuilder.Web.Models
             services.Configure<AntiforgeryOptions>(o =>
             {
                 o.Cookie.SameSite = SameSiteMode.None;
-                o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+                o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+            });
+
+            services.Configure<CookiePolicyOptions>(o =>
+            {
+                o.OnAppendCookie = c =>
+                {
+                    if (c.CookieOptions.SameSite == SameSiteMode.None && !c.Context.Request.IsHttps) c.CookieOptions.SameSite = SameSiteMode.Lax;
+                };
+                o.OnDeleteCookie = c =>
+                {
+                    if (c.CookieOptions.SameSite == SameSiteMode.None && !c.Context.Request.IsHttps) c.CookieOptions.SameSite = SameSiteMode.Lax;
+                };
             });
 
             return services;
@@ -177,11 +196,13 @@ namespace ReportBuilder.Web.Models
             _ssoOptionsCache = app.Services.GetService<IOptionsMonitorCache<OpenIdConnectOptions>>();
             var configuration = app.Configuration;
 
+            app.UseCookiePolicy();
             app.UseAuthentication();
             app.Use(async (ctx, next) =>
             {
                 var action = ctx.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
-                if (action == null || !action.ControllerName.StartsWith("DotNet", StringComparison.OrdinalIgnoreCase))
+                var isHome = action != null && action.ControllerName.Equals("Home", StringComparison.OrdinalIgnoreCase);
+                if (action == null || !(isHome || action.ControllerName.StartsWith("DotNet", StringComparison.OrdinalIgnoreCase)))
                 {
                     await next();
                     return;
@@ -194,15 +215,22 @@ namespace ReportBuilder.Web.Models
                     await ctx.Response.WriteAsync("Can't load the sign-in settings from the Dotnet Report API service. Please try again shortly.");
                     return;
                 }
-                if (!s.IsActive)
+                if (!s.IsActive || (isHome && !s.SignsInUsers))
                 {
                     await next();
                     return;
                 }
 
+                if (isHome && (action.ActionName.Equals("Login", StringComparison.OrdinalIgnoreCase) || action.ActionName.Equals("Register", StringComparison.OrdinalIgnoreCase)))
+                {
+                    var back = ctx.Request.Query["returnUrl"].FirstOrDefault() ?? ctx.Request.Query["ReturnUrl"].FirstOrDefault() ?? "";
+                    ctx.Response.Redirect("/DotNetAccount/Login" + (string.IsNullOrEmpty(back) ? "" : "?returnUrl=" + Uri.EscapeDataString(SafeReturnUrl(back))));
+                    return;
+                }
+
                 ctx.Response.Headers["Content-Security-Policy"] = "frame-ancestors " + FrameAncestors(s);
 
-                if (s.SignsInUsers)
+                if (s.SignsInUsers && !DotNetReportAppMode.IsAppLinkRequest(ctx))
                 {
                     var result = await ctx.AuthenticateAsync(Scheme);
                     ctx.User = result.Succeeded && result.Principal != null ? result.Principal : new ClaimsPrincipal(new ClaimsIdentity());
@@ -244,6 +272,8 @@ namespace ReportBuilder.Web.Models
                     else await ctx.Response.WriteAsync(message);
                     return;
                 }
+
+                if (s.SignsInUsers && ctx.User.Identity.AuthenticationType == Scheme) AddPageAccess(ctx.User, s);
 
                 await next();
             });
@@ -335,7 +365,7 @@ namespace ReportBuilder.Web.Models
             var origins = (s.EmbedAllowedOrigins ?? "")
                 .Split(new[] { ',', ' ', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(o => o.Trim().TrimEnd('/'))
-                .Where(o => SafeOrigin.IsMatch(o))
+                .Where(o => o == "*" || SafeOrigin.IsMatch(o))
                 .Distinct(StringComparer.OrdinalIgnoreCase);
             return string.Join(" ", new[] { "'self'" }.Concat(origins));
         }
@@ -392,10 +422,43 @@ namespace ReportBuilder.Web.Models
 
         public static bool IsAdmin(DotNetReportSignedInUser user, DotNetReportSignInSettings s)
         {
-            if (user.IsAdmin) return true;
-            var roles = s.AdminModeRoles ?? new List<string>();
-            var users = s.AdminModeUsers ?? new List<string>();
-            return user.Roles.Any(r => roles.Contains(r, StringComparer.OrdinalIgnoreCase))
+            return user.IsAdmin || Matches(user, s.AdminModeRoles, s.AdminModeUsers);
+        }
+
+        public static readonly string[] GrantablePermissions =
+        {
+            DotNetReportPermissions.ManageAccess, DotNetReportPermissions.ManageUsers, DotNetReportPermissions.ManageHeaderFooter,
+            DotNetReportPermissions.ViewSql, DotNetReportPermissions.ViewOnly
+        };
+
+        public const string SetupPageGrant = "SetupPage";
+
+        public static void AddPageAccess(ClaimsPrincipal principal, DotNetReportSignInSettings s)
+        {
+            var user = ResolveUser(principal, s);
+            var grants = s.AccessGrants ?? new Dictionary<string, AccessGrant>();
+            bool granted(string key) => grants.Any(g => string.Equals(g.Key, key, StringComparison.OrdinalIgnoreCase) && g.Value != null && Matches(user, g.Value.Roles, g.Value.Users));
+            var types = new List<string>();
+            if (granted(SetupPageGrant)) types.Add(ClaimsStore.AllowSetupPageAccess);
+            if (granted(DotNetReportPermissions.ManageUsers)) types.Add(ClaimsStore.AllowManageUsersAndRoles);
+            if (IsAdmin(user, s)) types.Add(ClaimsStore.AllowAdminMode);
+            if (!(principal.Identity is ClaimsIdentity identity)) return;
+            foreach (var type in types.Where(t => !principal.HasClaim(c => c.Type == t))) identity.AddClaim(new Claim(type, "1"));
+        }
+
+        public static List<string> GrantedPermissions(DotNetReportSignedInUser user, DotNetReportSignInSettings s)
+        {
+            var grants = s.AccessGrants ?? new Dictionary<string, AccessGrant>();
+            return GrantablePermissions
+                .Where(p => grants.Any(g => string.Equals(g.Key, p, StringComparison.OrdinalIgnoreCase) && g.Value != null && Matches(user, g.Value.Roles, g.Value.Users)))
+                .ToList();
+        }
+
+        private static bool Matches(DotNetReportSignedInUser user, List<string> roles, List<string> users)
+        {
+            roles = roles ?? new List<string>();
+            users = users ?? new List<string>();
+            return (user.Roles ?? new List<string>()).Any(r => roles.Contains(r, StringComparer.OrdinalIgnoreCase))
                 || (!string.IsNullOrEmpty(user.UserId) && users.Contains(user.UserId, StringComparer.OrdinalIgnoreCase))
                 || (!string.IsNullOrEmpty(user.Email) && users.Contains(user.Email, StringComparer.OrdinalIgnoreCase));
         }
@@ -441,6 +504,7 @@ namespace ReportBuilder.Web.Models
             settings.CurrentUserRole = user.Roles;
             settings.ClientId = user.ClientId;
             settings.CanUseAdminMode = IsAdmin(user, s);
+            settings.Permissions = (settings.Permissions ?? new List<string>()).Concat(GrantedPermissions(user, s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
             var ruleFilters = BuildDataFilters(principal, s);
             if (ruleFilters.Count > 0)
@@ -461,7 +525,7 @@ namespace ReportBuilder.Web.Models
         public static ClaimsPrincipal BuildPrincipal(IEnumerable<Claim> source, DotNetReportSignInSettings s, bool embed, bool isAdmin, out string error)
         {
             error = "";
-            var raw = source.Where(c => !c.Type.StartsWith("dnr:") && (c.Value ?? "").Length <= 2000).ToList();
+            var raw = source.Where(c => !c.Type.StartsWith("dnr:") && !ClaimsStore.AllClaims.Any(k => string.Equals(k.Type, c.Type, StringComparison.OrdinalIgnoreCase)) && (c.Value ?? "").Length <= 2000).ToList();
             var user = ResolveUser(new ClaimsPrincipal(new ClaimsIdentity(raw)), s);
             if (string.IsNullOrEmpty(user.UserId))
             {
@@ -573,6 +637,8 @@ namespace ReportBuilder.Web.Models
                 var json = await response.Content.ReadAsStringAsync();
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
+                if (!response.IsSuccessStatusCode && !root.TryGetProperty("success", out _))
+                    return (false, "Password sign-in isn't available from the Dotnet Report API service this app uses. Use single sign-on, or ask your admin.", null, false);
                 if (!response.IsSuccessStatusCode || !root.TryGetProperty("success", out var ok) || ok.ValueKind != JsonValueKind.True)
                     return (false, "Invalid email or password", null, false);
 

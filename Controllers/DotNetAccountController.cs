@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -24,25 +24,23 @@ namespace ReportBuilder.Web.Controllers
             public string Error { get; set; } = "";
             public bool ShowPassword { get; set; }
             public bool ShowSso { get; set; }
+            public bool SsoNotReady { get; set; }
+            public bool EmbedOnly { get; set; }
+            public bool SignedOut { get; set; }
             public string SsoButtonText { get; set; } = "";
         }
 
         [HttpGet]
-        public async Task<IActionResult> Login(string returnUrl = "", string error = "")
+        public async Task<IActionResult> Login(string returnUrl = "", string error = "", bool signedOut = false)
         {
             var s = await DotNetReportSignIn.GetSettingsAsync(_configuration);
             returnUrl = DotNetReportSignIn.SafeReturnUrl(returnUrl);
             if (!s.SignsInUsers) return LocalRedirect(returnUrl);
-            if (!s.SignInPassword && s.SignInSso && string.IsNullOrEmpty(error)) return RedirectToAction(nameof(Sso), new { returnUrl });
+            if (User.Identity?.IsAuthenticated == true && string.IsNullOrEmpty(error)) return LocalRedirect(returnUrl);
 
-            return View(new LoginViewModel
-            {
-                ReturnUrl = returnUrl,
-                Error = error ?? "",
-                ShowPassword = s.SignInPassword,
-                ShowSso = s.SignInSso,
-                SsoButtonText = string.IsNullOrWhiteSpace(s.SsoButtonText) ? "Sign in with single sign-on" : s.SsoButtonText
-            });
+            var model = Model(s, returnUrl, "", error);
+            model.SignedOut = signedOut;
+            return View(model);
         }
 
         [HttpPost]
@@ -78,7 +76,8 @@ namespace ReportBuilder.Web.Controllers
         public async Task<IActionResult> Sso(string returnUrl = "")
         {
             var s = await DotNetReportSignIn.GetSettingsAsync(_configuration);
-            if (!s.SignsInUsers || !s.SignInSso || string.IsNullOrWhiteSpace(s.SsoAuthority)) return NotFound();
+            if (!s.SignsInUsers || !s.SignInSso) return NotFound();
+            if (!SsoReady(s)) return RedirectToAction(nameof(Login), new { returnUrl });
             return Challenge(new AuthenticationProperties { RedirectUri = DotNetReportSignIn.SafeReturnUrl(returnUrl) }, DotNetReportSignIn.SsoScheme);
         }
 
@@ -113,8 +112,10 @@ namespace ReportBuilder.Web.Controllers
         public async Task<IActionResult> Logout()
         {
             await HttpContext.SignOutAsync(DotNetReportSignIn.Scheme);
-            return RedirectToAction(nameof(Login));
+            return RedirectToAction(nameof(Login), new { signedOut = true });
         }
+
+        private static bool SsoReady(DotNetReportSignInSettings s) => !string.IsNullOrWhiteSpace(s.SsoAuthority) && !string.IsNullOrWhiteSpace(s.SsoClientId);
 
         private static LoginViewModel Model(DotNetReportSignInSettings s, string returnUrl, string email, string error) => new LoginViewModel
         {
@@ -122,7 +123,9 @@ namespace ReportBuilder.Web.Controllers
             Email = email ?? "",
             Error = error ?? "",
             ShowPassword = s.SignInPassword,
-            ShowSso = s.SignInSso,
+            ShowSso = s.SignInSso && SsoReady(s),
+            SsoNotReady = s.SignInSso && !SsoReady(s),
+            EmbedOnly = s.SignInEmbedLink && !s.SignInPassword && !s.SignInSso,
             SsoButtonText = string.IsNullOrWhiteSpace(s.SsoButtonText) ? "Sign in with single sign-on" : s.SsoButtonText
         };
     }

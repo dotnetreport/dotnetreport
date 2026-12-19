@@ -2,7 +2,6 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json;
 using ReportBuilder.Web.Helper;
@@ -16,13 +15,9 @@ namespace ReportBuilder.Web.Controllers
     public class HomeController : Controller
     {
         private readonly IConfiguration _configuration;
-        private readonly SignInManager<IdentityUser> _signInManager;
-        private readonly UserManager<IdentityUser> _userManager;
         private readonly DotNetUserApiController _userApiController;
-        public HomeController(SignInManager<IdentityUser> signInManager, UserManager<IdentityUser> userManager, DotNetUserApiController dotNetUserApiController)
+        public HomeController(DotNetUserApiController dotNetUserApiController)
         {
-            _signInManager = signInManager;
-            _userManager = userManager;
             _userApiController=dotNetUserApiController;
                 var builder = new ConfigurationBuilder()
                  .SetBasePath(Directory.GetCurrentDirectory())
@@ -91,7 +86,7 @@ namespace ReportBuilder.Web.Controllers
             };
 
             await HttpContext.SignInAsync(
-                IdentityConstants.ApplicationScheme,
+                CookieAuthenticationDefaults.AuthenticationScheme,
                 new ClaimsPrincipal(claimsIdentity), authProperties);
             HttpContext.User = claimsPrincipal;
 
@@ -155,16 +150,6 @@ namespace ReportBuilder.Web.Controllers
                             return RedirectToAction("Index", "Home");
                         }
                     }
-                    else
-                    {
-                        // check if we can login with local account
-                        var result = await _signInManager.PasswordSignInAsync(model.Email, model.Password, isPersistent: false, lockoutOnFailure: false);
-                        if (result.Succeeded)
-                        {
-                            // Redirect or return success response
-                            return RedirectToAction("Index", "Home");
-                        }
-                    }
                     ModelState.AddModelError(string.Empty, loginResult.Message);
                     return View(model);
                 }
@@ -180,7 +165,7 @@ namespace ReportBuilder.Web.Controllers
         [HttpPost]
         public async Task<ActionResult> LogOut()
         {
-            await HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             HttpContext.Session.Clear(); // drop the previous user's roles and user list
 
             return RedirectToAction("Index", "Home");

@@ -33,10 +33,6 @@ namespace ReportBuilder.Web.Controllers
         [CustomAuthorize(ClaimsStore.AllowSetupPageAccess)]
         public async Task<IActionResult> Index(string databaseApiKey = "")
         {
-            if (ViewBag.AllowAdminMode != true && DotNetReportSignIn.GetSettings(_configuration).IsActive)
-            {
-                return StatusCode(403, "You are not authorized to view this page");
-            }
             return View();
         }
         [CustomAuthorize(ClaimsStore.AllowManageUsersAndRoles)]
