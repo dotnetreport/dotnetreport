@@ -1040,6 +1040,19 @@ namespace ReportBuilder.Web.Models
 
         public static IConfiguration StaticConfig => _configuration ?? _fallbackConfiguration.Value;
 
+        public static string ConfiguredAccountKey
+        {
+            get
+            {
+                var key = StaticConfig.GetValue<string>("dotNetReport:accountApiToken");
+                return string.IsNullOrWhiteSpace(key) || key == "Your Account API Key" ? "" : key.Trim();
+            }
+        }
+
+        public static bool IsAccountConfigured => ConfiguredAccountKey != "";
+
+        public static bool IsDesktopApp => Environment.GetEnvironmentVariable("ELECTRON_APP") == "true";
+
         /// <summary>Reads appsettings.dotnetreport.json again straight after the Setup page saves it.</summary>
         public static void ReloadLocalSettings()
         {
