@@ -3823,6 +3823,9 @@ var settingPageViewModel = function (options) {
 	self.allowUsersToCreateDashboards = ko.observable(true);
 	self.useAltPdf = ko.observable(false);
 	self.altPdfRowLimit = ko.observable(100);
+	self.applyExportRowLimit = ko.observable(false);
+	self.exportRowLimit = ko.observable(10000);
+	self.exportRowLimitMode = ko.observable('warn');
 	self.useAltPivot = ko.observable(false);
 	self.dontXmlExport = ko.observable(false);
 	self.dontWordExport = ko.observable(false);
@@ -3925,6 +3928,8 @@ var settingPageViewModel = function (options) {
 							allowUsersToCreateDashboards: self.allowUsersToCreateDashboards(),
 							useAltPdf: self.useAltPdf(),
 							altPdfRowLimit: Math.min(1000, Math.max(1, parseInt(self.altPdfRowLimit()) || 100)),
+							exportRowLimit: self.applyExportRowLimit() ? Math.max(1, parseInt(self.exportRowLimit()) || 10000) : 0,
+							exportRowLimitMode: self.exportRowLimitMode() === 'block' ? 'block' : 'warn',
 							useAltPivot: self.useAltPivot(),
 							dontXmlExport: self.dontXmlExport(),
 							dontWordExport: self.dontWordExport(),
@@ -3989,6 +3994,9 @@ var settingPageViewModel = function (options) {
 				self.allowUsersToCreateDashboards(settings.allowUsersToCreateDashboards === false ? false : true);
 				self.useAltPdf(settings.useAltPdf);
 				self.altPdfRowLimit(settings.altPdfRowLimit || 100);
+				self.applyExportRowLimit((parseInt(settings.exportRowLimit) || 0) > 0);
+				self.exportRowLimit(parseInt(settings.exportRowLimit) || 10000);
+				self.exportRowLimitMode(settings.exportRowLimitMode === 'block' ? 'block' : 'warn');
 				self.useAltPivot(settings.useAltPivot);
 				self.dontXmlExport(settings.dontXmlExport);
 				self.dontWordExport(settings.dontWordExport);

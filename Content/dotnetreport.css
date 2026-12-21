@@ -821,6 +821,14 @@ select.is-invalid ~ span .select2-selection {
         margin: 0;
     }
 
+.bootbox.modal.dr-export-dialog {
+    padding: 0;
+}
+
+    .bootbox.modal.dr-export-dialog .modal-dialog {
+        margin: 1.75rem auto;
+    }
+
 .modal-header .modal-title {
     margin: 0 auto;
     text-align: left;

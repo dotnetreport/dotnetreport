@@ -638,6 +638,20 @@ function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEma
 		self.fromJs(null);
 	}
 }
+function presetScheduleOnce(sb, ext) {
+	var when = new Date(Date.now() + 15 * 60000);
+	var mins = Math.ceil(when.getMinutes() / 15) * 15;
+	when.setMinutes(mins, 0, 0);
+	var hour = when.getHours();
+	sb.hasSchedule(true);
+	sb.selectedOption('once');
+	sb.selectedDate(when.toLocaleDateString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' }));
+	sb.selectedHour(String(hour % 12 === 0 ? 12 : hour % 12));
+	sb.selectedMinute(('0' + when.getMinutes()).slice(-2));
+	sb.selectedAmPm(hour < 12 ? 'AM' : 'PM');
+	sb.format({ xlsx: 'EXCEL', csv: 'CSV', pdf: 'PDF', docx: 'WORD' }[ext] || 'EXCEL');
+}
+
 function PdfPageViewModel(appSettings, downloadPdf, downloadPdfAlt) {
 	var self = this;
 	self.isSaved = ko.observable(false);
@@ -3583,6 +3597,8 @@ var reportViewModel = function (options) {
 		showEmptyFolders: false,
 		useAltPdf: ko.observable(false),
 		altPdfRowLimit: 100,
+		exportRowLimit: 0,
+		exportRowLimitMode: 'warn',
 		useAltPivot: false,
 		dontXmlExport: false,
 		dontWordExport: false,
@@ -6440,43 +6456,46 @@ var reportViewModel = function (options) {
 				return;
 			}
 
-			// Validate required fields
-			var modal = $('#modal-schedule-report');
-			var curInputs = modal.find('input[required]:visible, select[required]:visible');
-			var isValid = true;
-			curInputs.removeClass('is-invalid');
-			for (var i = 0; i < curInputs.length; i++) {
-				if (!self.isInputValid(curInputs[i])) {
-					isValid = false;
-					$(curInputs[i]).addClass('is-invalid');
-				}
-			}
-			var emailInput = modal.find('input[data-bind*="emailTo"]');
-			var emailListSelect = modal.find('select[data-bind*="emailQueryId"]');
-			emailListSelect.removeClass('is-invalid');
-			var usesEmailQuery = scheduleData.UseEmailQuery === true;
-			if (usesEmailQuery && !(scheduleData.EmailQueryId > 0)) {
-				emailListSelect.addClass('is-invalid');
-				toastr.error('Please choose an Email List');
-				return;
-			}
-			var emailMissing = !usesEmailQuery && (!scheduleData.EmailTo || scheduleData.EmailTo.trim() === '');
-			if (emailMissing) emailInput.addClass('is-invalid');
-			if (!isValid || emailMissing) {
-				toastr.error(emailMissing ? 'Email is required to save a schedule' : 'Please complete the required fields');
-				return;
-			}
-
-			var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-			var emails = (scheduleData.EmailTo || '').split(',').map(function (e) { return e.trim(); }).filter(function (e) { return e !== ''; });
-			if (!usesEmailQuery && !emails.every(function (e) { return emailRegex.test(e); })) {
-				emailInput.addClass('is-invalid');
-				toastr.error('Please enter valid email address(es)');
-				return;
-			}
+			if (!self.isScheduleFormValid($('#modal-schedule-report'), scheduleData)) return;
 
 			m.persistSchedule(scheduleData);
 		}
+	};
+
+	self.isScheduleFormValid = function (modal, scheduleData) {
+		var curInputs = modal.find('input[required]:visible, select[required]:visible');
+		var isValid = true;
+		curInputs.removeClass('is-invalid');
+		for (var i = 0; i < curInputs.length; i++) {
+			if (!self.isInputValid(curInputs[i])) {
+				isValid = false;
+				$(curInputs[i]).addClass('is-invalid');
+			}
+		}
+		var emailInput = modal.find('input[data-bind*="emailTo"]');
+		var emailListSelect = modal.find('select[data-bind*="emailQueryId"]');
+		emailListSelect.removeClass('is-invalid');
+		var usesEmailQuery = scheduleData.UseEmailQuery === true;
+		if (usesEmailQuery && !(scheduleData.EmailQueryId > 0)) {
+			emailListSelect.addClass('is-invalid');
+			toastr.error('Please choose an Email List');
+			return false;
+		}
+		var emailMissing = !usesEmailQuery && (!scheduleData.EmailTo || scheduleData.EmailTo.trim() === '');
+		if (emailMissing) emailInput.addClass('is-invalid');
+		if (!isValid || emailMissing) {
+			toastr.error(emailMissing ? 'Email is required to save a schedule' : 'Please complete the required fields');
+			return false;
+		}
+
+		var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+		var emails = (scheduleData.EmailTo || '').split(',').map(function (e) { return e.trim(); }).filter(function (e) { return e !== ''; });
+		if (!usesEmailQuery && !emails.every(function (e) { return emailRegex.test(e); })) {
+			emailInput.addClass('is-invalid');
+			toastr.error('Please enter valid email address(es)');
+			return false;
+		}
+		return true;
 	};
 
 	$(document).off('shown.bs.modal.schedopts').on('shown.bs.modal.schedopts', '#pdfOptionsScheduleModal, #wordOptionsScheduleModal', function () {
@@ -9135,7 +9154,10 @@ var reportViewModel = function (options) {
 							self.currentSql(_result.sql);
 							self.currentConnectKey(_result.connectKey);
 							var useAltPdf = ko.unwrap(self.appSettings && self.appSettings.useAltPdf);
-							switch (self.ReportMode()) {
+							var exportMode = self.ReportMode();
+							self.ReportMode('start');
+							self.countForExport(_result.sql, _result.connectKey).always(function () {
+							switch (exportMode) {
 								case 'export-pdf':
 								case 'export-pdfalt':
 									if (useAltPdf) self.downloadPdfAlt(); else self.downloadPdf(); break;
@@ -9150,8 +9172,7 @@ var reportViewModel = function (options) {
 								case 'export-json':
 									self.downloadReportJson(); break;
 							}
-
-							self.ReportMode('start');
+							});
 							return;
 						}
 						if (!self.activeDesign() && !listReloaded) {
@@ -10421,7 +10442,7 @@ var reportViewModel = function (options) {
 			};
 
 			e.exportExcel = function () {
-				self.downloadExport("DownloadExcel", {
+				self.sendExport("DownloadExcel", {
 					adminMode: self.adminMode(),
 					reportSql: e.sql,
 					connectKey: self.currentConnectKey(),
@@ -11003,6 +11024,37 @@ var reportViewModel = function (options) {
 			if (self.ReportMode() != 'subreport') return;
 			self.ReportResult().Exception('The report could not be run.');
 			self.ReportResult().HasError(true);
+		});
+	};
+
+	self.countForExport = function (reportSql, connectKey) {
+		var limit = parseInt(self.appSettings && self.appSettings.exportRowLimit) || 0;
+		if (limit <= 0 || !reportSql || !connectKey) return $.Deferred().resolve().promise();
+		var pivotData = self.preparePivotData();
+		return ajaxcall({
+			url: options.execReportUrl,
+			type: "POST",
+			data: JSON.stringify({
+				reportSql: reportSql,
+				connectKey: connectKey,
+				reportType: self.ReportType(),
+				pageNumber: 1,
+				pageSize: 1,
+				sortBy: '',
+				desc: false,
+				reportSeries: '',
+				pivotColumn: pivotData.pivotColumn,
+				pivotFunction: pivotData.pivotFunction,
+				reportData: pivotData.pivotColumn ? JSON.stringify(self.BuildReportData()) : '',
+				SubTotalMode: false,
+				includeColumnTotal: false,
+				useAltPivot: self.appSettings.useAltPivot,
+				adminMode: self.adminMode()
+			})
+		}).done(function (result) {
+			if (result.d) { result = result.d; }
+			if (result.result) { result = result.result; }
+			if (result && result.Pager) self.pager.totalRecords(result.Pager.TotalRecords || 0);
 		});
 	};
 
@@ -14503,6 +14555,8 @@ var reportViewModel = function (options) {
 			self.appSettings.showEmptyFolders = x.showEmptyFolders;
 			self.appSettings.useAltPdf(x.useAltPdf);
 			self.appSettings.altPdfRowLimit = x.altPdfRowLimit;
+			self.appSettings.exportRowLimit = parseInt(x.exportRowLimit) || 0;
+			self.appSettings.exportRowLimitMode = x.exportRowLimitMode === 'block' ? 'block' : 'warn';
 			self.appSettings.useAltPivot = x.useAltPivot === true;
 			self.appSettings.dontXmlExport = x.dontXmlExport;
 			self.appSettings.dontWordExport = x.dontWordExport;
@@ -14586,8 +14640,84 @@ var reportViewModel = function (options) {
 		});
 	}
 
-	self.downloadExport = function (url, data, ext,reportName) {
-		
+	self.downloadExport = function (url, data, ext, reportName) {
+		var limit = parseInt(self.appSettings && self.appSettings.exportRowLimit) || 0;
+		var total = self.pager.totalRecords() || 0;
+		if (limit > 0 && total > limit && !self.isPrintPage()) {
+			self.isExporting = false;
+			self.showExportLimitDialog(total, limit, ext, function () { self.sendExport(url, data, ext, reportName); });
+			return;
+		}
+		self.sendExport(url, data, ext, reportName);
+	}
+
+	self.canScheduleFromExport = function () {
+		return self.ReportID() > 0 && !ko.unwrap(self.appSettings.showScheduling) && $('#report-schedule').length > 0;
+	}
+
+	self.scheduleExportOnce = function (ext) {
+		var sb = self.scheduleBuilder;
+		sb.clear();
+		sb.hasSchedule(true);
+		sb.scheduleId(0);
+		sb.filters(self.getCurrentScheduleFilters());
+		presetScheduleOnce(sb, ext);
+
+		var dialog = bootbox.dialog({
+			title: '<i class="fa fa-hourglass me-2"></i> Schedule Report',
+			size: 'large',
+			animate: false,
+			centerVertical: true,
+			className: 'dr-export-dialog',
+			message: '<h6 class="mb-3"></h6><div class="dr-export-schedule"></div>',
+			buttons: {
+				cancel: { label: 'Cancel', className: 'btn-secondary' },
+				save: {
+					label: 'Save Schedule', className: 'btn-primary', callback: function () {
+						var scheduleData = sb.toJs();
+						if (!scheduleData) { toastr.error('Turn on "Set Schedule to send by Email" to save'); return false; }
+						if (!self.isScheduleFormValid(dialog, scheduleData)) return false;
+						ajaxcall({
+							url: options.apiUrl.replace('CallReportApi', 'CallPostReportApi'),
+							type: 'POST',
+							data: JSON.stringify({
+								method: "/ReportApi/SaveReportSchedule",
+								model: JSON.stringify({
+									adminMode: self.adminMode(),
+									reportId: self.ReportID(),
+									scheduleData: JSON.stringify(self.cleanScheduleForSave(scheduleData))
+								})
+							})
+						}).done(function () {
+							toastr.success('Scheduled. The report will be emailed when it runs.');
+							dialog.modal('hide');
+						}).fail(function () { toastr.error('Failed to save schedule'); });
+						return false;
+					}
+				}
+			}
+		});
+		dialog.find('h6').first().text(self.ReportName());
+		dialog.find('.dr-export-schedule').attr('data-bind', "template: { name: 'report-schedule', data: $data }");
+		var body = dialog.find('.bootbox-body')[0];
+		ko.applyBindings(self, body);
+		dialog.on('hide.bs.modal', function () { ko.cleanNode(body); });
+	}
+
+	self.showExportLimitDialog = function (total, limit, ext, exportAnyway) {
+		var block = self.appSettings.exportRowLimitMode === 'block';
+		var canSchedule = self.canScheduleFromExport();
+		var message = '<p>This report has <b>' + total.toLocaleString() + '</b> rows, which is over the export limit of <b>' + limit.toLocaleString() + '</b>.</p>'
+			+ '<p>Large exports can slow down the database for everyone, so please schedule this report to run once and it will be emailed to you.</p>'
+			+ (canSchedule ? '' : '<p class="text-muted small mb-0">' + (self.ReportID() > 0 ? 'Scheduling is turned off in Setup, so this report cannot be scheduled.' : 'Save the report first so it can be scheduled.') + '</p>');
+		var buttons = {};
+		if (!block) buttons.anyway = { label: 'Export Anyway', className: 'btn-outline-secondary', callback: function () { exportAnyway(); } };
+		buttons.cancel = { label: canSchedule ? 'Cancel' : 'OK', className: canSchedule ? 'btn-secondary' : 'btn-primary' };
+		if (canSchedule) buttons.schedule = { label: '<i class="fa fa-clock-o"></i> Schedule Once', className: 'btn-primary', callback: function () { self.scheduleExportOnce(ext); } };
+		bootbox.dialog({ title: 'Large Export', message: message, buttons: buttons, animate: false, centerVertical: true, className: 'dr-export-dialog' });
+	}
+
+	self.sendExport = function (url, data, ext, reportName) {
 		ajaxcall({
 			type: 'POST',
 			url: (options.runExportUrl || '/DotNetReport/') + url,
@@ -15477,6 +15607,8 @@ var dashboardViewModel = function (options) {
 		noDefaultFolder: false,
 		showEmptyFolders: false,
 		useAltPdf: false,
+		exportRowLimit: 0,
+		exportRowLimitMode: 'warn',
 		useAltPivot: false,
 		dontXmlExport: false,
 		dontWordExport: false,
@@ -15526,6 +15658,8 @@ var dashboardViewModel = function (options) {
 			self.appSettings.noDefaultFolder = x.noDefaultFolder;
 			self.appSettings.showEmptyFolders = x.showEmptyFolders;
 			self.appSettings.useAltPdf = x.useAltPdf;
+			self.appSettings.exportRowLimit = parseInt(x.exportRowLimit) || 0;
+			self.appSettings.exportRowLimitMode = x.exportRowLimitMode === 'block' ? 'block' : 'warn';
 			self.appSettings.useAltPivot = x.useAltPivot;
 			self.appSettings.dontXmlExport = x.dontXmlExport;
 			self.appSettings.dontWordExport = x.dontWordExport;
@@ -15956,7 +16090,8 @@ var dashboardViewModel = function (options) {
 		}
 	};
 
-	self.openDashboardScheduleModal = function () {
+	self.openDashboardScheduleModal = function (onceExt) {
+		var presetOnce = typeof onceExt === 'string' ? onceExt : '';
 		var dashId = self.dashboard.Id();
 		var dashName = self.dashboard.Name();
 		self.scheduleDashboardModal.dashboardId(dashId);
@@ -15978,10 +16113,13 @@ var dashboardViewModel = function (options) {
 			if (result && result.result) { result = result.result; }
 
 			// Load the schedule data into the scheduleBuilder, or reset if none exists
-			self.dashboard.scheduleBuilder.fromJs(result && result.SelectedOption ? result : null);
+			var existing = result && result.SelectedOption ? result : null;
+			self.dashboard.scheduleBuilder.fromJs(existing);
+			if (presetOnce && !existing) presetScheduleOnce(self.dashboard.scheduleBuilder, presetOnce);
 			$('#modal-schedule-dashboard').modal('show');
 		}).fail(function () {
 			self.dashboard.scheduleBuilder.fromJs(null);
+			if (presetOnce) presetScheduleOnce(self.dashboard.scheduleBuilder, presetOnce);
 			$('#modal-schedule-dashboard').modal('show');
 		});
 	};
@@ -17094,6 +17232,21 @@ var dashboardViewModel = function (options) {
 		}
 		$('#exportAllPdfOptionsModal').modal('show');
 	}
+	self.checkExportAllLimit = function (ext, run) {
+		var limit = parseInt(self.appSettings && self.appSettings.exportRowLimit) || 0;
+		var total = _.reduce(self.reports(), function (sum, r) { return sum + ((r.pager && r.pager.totalRecords()) || 0); }, 0);
+		if (!(limit > 0 && total > limit)) { run(); return; }
+		var block = self.appSettings.exportRowLimitMode === 'block';
+		var canSchedule = !ko.unwrap(self.appSettings.showScheduling) && self.dashboard.Id() > 0;
+		var message = '<p>This dashboard has <b>' + total.toLocaleString() + '</b> rows across its reports, which is over the export limit of <b>' + limit.toLocaleString() + '</b>.</p>'
+			+ '<p>Large exports can slow down the database for everyone, so please schedule this dashboard to run once and it will be emailed to you.</p>'
+			+ (canSchedule ? '' : '<p class="text-muted small mb-0">Scheduling is turned off in Setup, so this dashboard cannot be scheduled.</p>');
+		var buttons = {};
+		if (!block) buttons.anyway = { label: 'Export Anyway', className: 'btn-outline-secondary', callback: function () { run(); } };
+		buttons.cancel = { label: canSchedule ? 'Cancel' : 'OK', className: canSchedule ? 'btn-secondary' : 'btn-primary' };
+		if (canSchedule) buttons.schedule = { label: '<i class="fa fa-clock-o"></i> Schedule Once', className: 'btn-primary', callback: function () { self.openDashboardScheduleModal(ext); } };
+		bootbox.dialog({ title: 'Large Export', message: message, buttons: buttons, animate: false, centerVertical: true, className: 'dr-export-dialog' });
+	}
 	self.ExportAllPdfReports = function (pageSize, pageOrientation) {
 		const reports = self.reports();
 		const allreports = [];
@@ -17123,11 +17276,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllPdf", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'pdf', dashboardName);
+		self.checkExportAllLimit('pdf', function () {
+			reports[0]?.sendExport("DownloadAllPdf", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'pdf', dashboardName);
+		});
 	}
 	self.ExportAllPdfAltReportsWithPageOption = function () {
 		if (self.dashboard.PdfPage) {
@@ -17171,11 +17326,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllPdfAlt", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'pdf', dashboardName);
+		self.checkExportAllLimit('pdf', function () {
+			reports[0]?.sendExport("DownloadAllPdfAlt", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'pdf', dashboardName);
+		});
 	}
 	self.ExportAllExpendedPdfAltReportsWithPageOption = function () {
 		if (self.dashboard.PdfPage) {
@@ -17220,10 +17377,12 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllPdfAlt", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName
-		}, 'pdf', dashboardName);
+		self.checkExportAllLimit('pdf', function () {
+			reports[0]?.sendExport("DownloadAllPdfAlt", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName
+			}, 'pdf', dashboardName);
+		});
 	}
 	self.ExportAllExcelReports = function () {
 		const reports = self.reports();
@@ -17248,11 +17407,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllExcel", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'xlsx', dashboardName);
+		self.checkExportAllLimit('xlsx', function () {
+			reports[0]?.sendExport("DownloadAllExcel", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'xlsx', dashboardName);
+		});
 	}
 	self.ExportAllExcelExpandedReports = function () {
 		const reports = self.reports();
@@ -17281,11 +17442,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllExcel", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'xlsx', dashboardName);
+		self.checkExportAllLimit('xlsx', function () {
+			reports[0]?.sendExport("DownloadAllExcel", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'xlsx', dashboardName);
+		});
 	}
 	self.canDrilldown = ko.computed(function () {
 		return _.find(self.reports(), function (x) { return x.canDrilldown() == true }) != null;
@@ -17326,11 +17489,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllWord", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'docx', dashboardName);
+		self.checkExportAllLimit('docx', function () {
+			reports[0]?.sendExport("DownloadAllWord", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'docx', dashboardName);
+		});
 	}
 
 	// copies the dashboard's filter values into the report's filters
