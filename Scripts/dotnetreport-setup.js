@@ -51,7 +51,7 @@ var manageViewModel = function (options) {
 			q.loaded = true;
 			return ajaxcall({
 				url: options.reportsApiUrl,
-				data: { method: options.getEmailQueriesUrl, model: JSON.stringify({ includeGlobal: true, queryType: 'EmailList' }) }
+				data: { method: options.getEmailQueriesUrl, model: JSON.stringify({ includeGlobal: true, queryType: 'EmailList', includeSql: true }) }
 			}).done(function (x) {
 				if (x.d) x = x.d;
 				if (x.result) x = x.result;

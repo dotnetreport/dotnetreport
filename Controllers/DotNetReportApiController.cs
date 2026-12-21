@@ -285,7 +285,9 @@ namespace ReportBuilder.Web.Controllers
             "/ReportApi/ChangeAccountSettings",
             "/ReportApi/GetAccountInfo",
             "/ReportApi/SaveAccountRole",
-            "/ReportApi/DeleteAccountRole"
+            "/ReportApi/DeleteAccountRole",
+            "/ReportApi/SaveDataDrivenQuery",
+            "/ReportApi/DeleteDataDrivenQuery"
         };
 
         // Admin Mode or the matching permission; the Api checks again
@@ -384,6 +386,30 @@ namespace ReportBuilder.Web.Controllers
             public List<string> permissions { get; set; }
         }
 
+        private static string WithoutDataDrivenSql(string json)
+        {
+            try
+            {
+                var node = System.Text.Json.Nodes.JsonNode.Parse(json);
+                var root = node is System.Text.Json.Nodes.JsonObject o && o["d"] is System.Text.Json.Nodes.JsonObject d ? d : node as System.Text.Json.Nodes.JsonObject;
+                if (root?["result"] is System.Text.Json.Nodes.JsonObject r) root = r;
+                if (root?["queries"] is System.Text.Json.Nodes.JsonArray queries)
+                {
+                    foreach (var q in queries.OfType<System.Text.Json.Nodes.JsonObject>())
+                    {
+                        foreach (var k in q.Select(kv => kv.Key).Where(k => string.Equals(k, "sqlQuery", StringComparison.OrdinalIgnoreCase)).ToList())
+                            q.Remove(k);
+                    }
+                    return node.ToJsonString();
+                }
+                return json;
+            }
+            catch
+            {
+                return "{\"queries\":[]}";
+            }
+        }
+
         private async Task<IActionResult> ExecuteCallReportApi(string method, string model, string userId, DotNetReportSettings settings = null)
         {
             model = DotNetReportHelper.SanitizeReportModelForMethod(method, model);
@@ -446,9 +472,12 @@ namespace ReportBuilder.Web.Controllers
                 {
                     data["settings"] = JsonSerializer.SerializeToElement(WithoutEmailSettings(asElement.GetString()));
                 }
+                var includeSql = settings.CanUseAdminMode && data.TryGetValue("includeSql", out var incSql)
+                    && incSql is JsonElement incEl && incEl.ValueKind == JsonValueKind.True;
                 var adminMode = false; var dashboardId = 0; var folderId = 0; var reportId = 0;
                 foreach (var key in data.Keys)
                 {
+                    if (string.Equals(key, "includeSql", StringComparison.OrdinalIgnoreCase)) continue;
                     if (key == "dataConnect" && data[key] is not null)
                     {
                         keyvalues.RemoveAll(kv => kv.Key == "dataConnect");
@@ -527,6 +556,10 @@ namespace ReportBuilder.Web.Controllers
                 var response = await client.PostAsync(new Uri(settings.ApiUrl + methodName), content);
                 var stringContent = await response.Content.ReadAsStringAsync();
                 if (viewOnly && response.IsSuccessStatusCode) stringContent = DotNetReportPermissions.HideChangeOptions(stringContent);
+                if (!includeSql && response.IsSuccessStatusCode && methodName.Equals("/ReportApi/GetDataDrivenQueries", StringComparison.OrdinalIgnoreCase))
+                {
+                    stringContent = WithoutDataDrivenSql(stringContent);
+                }
 
                 // Permission grants may have just changed
                 if (response.IsSuccessStatusCode && methodName.Equals("/ReportApi/ChangeAccountSettings", StringComparison.OrdinalIgnoreCase))
