@@ -82,10 +82,16 @@
             {
                 @Html.AntiForgeryToken()
 
+                @if (TempData["AuthNotice"] is string authNotice)
+                {
+                    <div class="alert alert-info py-2 px-3 mb-3" style="font-size:.85rem;">
+                        <i class="fa fa-info-circle me-1"></i> @authNotice
+                    </div>
+                }
                 @if (!ViewData.ModelState.IsValid)
                 {
                     <div class="alert alert-danger py-2 px-3 mb-3" style="font-size:.85rem;">
-                        <i class="fa fa-exclamation-circle me-1"></i> Login failed. Please check your email and password.
+                        <i class="fa fa-exclamation-circle me-1"></i> @(ViewBag.LoginError ?? "Login failed. Please check your email and password.")
                     </div>
                 }
 
@@ -111,9 +117,18 @@
                 </button>
             }
 
-            <div class="auth-footer-link">
-                Don't have an account? <a href="@Url.Action("Register", "Home")">Create one now</a>
-            </div>
+            @if (!ReportBuilder.Web.Models.DotNetReportHelper.IsAccountConfigured)
+            {
+                <div class="auth-footer-link">
+                    Don't have an account? <a href="@Url.Action("Register", "Home")">Create one now</a>
+                </div>
+            }
+            else
+            {
+                <div class="auth-footer-link">
+                    Need access? Ask your account admin to add you as a user.
+                </div>
+            }
         </div>
 
     </div>

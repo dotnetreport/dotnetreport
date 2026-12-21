@@ -55,9 +55,16 @@ namespace ReportBuilder.Web.Controllers
             {
                 return RedirectToAction("Index", "Home");
             }
+            if (DotNetReportHelper.IsAccountConfigured)
+            {
+                TempData["AuthNotice"] = RegisterClosedMessage;
+                return RedirectToAction("Login", "Home");
+            }
 
             return View();
         }
+
+        private const string RegisterClosedMessage = "This app is already set up for a Dotnet Report account. To get access, ask your account admin to add you as a user.";
 
         private async Task LoginUser(string email, string contact, bool dotnetAdmin, List<ClaimInfo> userclaims = null, List<string> roles = null, bool isPersistent = false)
         {
@@ -131,11 +138,21 @@ namespace ReportBuilder.Web.Controllers
 
                     if (loginResult.Success)
                     {
+                        var configuredKey = DotNetReportHelper.ConfiguredAccountKey;
+                        var switchAccount = DotNetReportHelper.IsDesktopApp || configuredKey == "";
+                        if (!switchAccount && !string.Equals(configuredKey, loginResult.AccountKey?.Trim(), StringComparison.OrdinalIgnoreCase))
+                        {
+                            ViewBag.LoginError = "Your sign-in is for a different Dotnet Report account than the one this app is set up for. Ask your account admin to add you as a user.";
+                            ModelState.AddModelError(string.Empty, ViewBag.LoginError);
+                            return View(model);
+                        }
                         SessionHelper.SetUserRoles(HttpContext, loginResult.User.AllRoles);
                         SessionHelper.SetCurrentUserRoles(HttpContext, loginResult.User.Roles);
                         await LoginUser(model.Email, loginResult.PrimaryContact, true, loginResult.User.Claims, loginResult.User.Roles, model.RememberMe);
-                        // Always switch the stored tokens to the account that just logged in
-                        DotNetReportHelper.UpdateConfigurationFile(loginResult.AccountKey, loginResult.PrivateKey, loginResult.DataConnect);
+                        if (switchAccount)
+                        {
+                            DotNetReportHelper.UpdateConfigurationFile(loginResult.AccountKey, loginResult.PrivateKey, loginResult.DataConnect);
+                        }
                         _userApiController.UseAccountKey(loginResult.AccountKey);
                         var usersResult = await _userApiController.LoadUsers();
                         if (usersResult.Result is OkObjectResult okResult)
@@ -192,6 +209,12 @@ namespace ReportBuilder.Web.Controllers
         [ValidateAntiForgeryToken]
         public async Task<ActionResult> Register(RegisterViewModel model)
         {
+            if (DotNetReportHelper.IsAccountConfigured)
+            {
+                TempData["AuthNotice"] = RegisterClosedMessage;
+                return RedirectToAction("Login", "Home");
+            }
+
             model.IpAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
             var errors = new List<string>();
 
@@ -222,7 +245,7 @@ namespace ReportBuilder.Web.Controllers
                         string accountApiKey = root.GetProperty("AccountApiKey").GetString();
                         string privateApiKey = root.GetProperty("PrivateApiKey").GetString();
                         string dataConnectKey = root.GetProperty("DataConnectKey").GetString();
-                        DotNetReportHelper.UpdateConfigurationFile(accountApiKey, privateApiKey, dataConnectKey);
+                        DotNetReportHelper.UpdateConfigurationFile(accountApiKey, privateApiKey, dataConnectKey, onlyIfEmpty: true);
 
                         await LoginUser(model.Email, model.PrimaryContact, true);
 
