@@ -102,21 +102,54 @@
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
         <label class="small fw-bold mb-0" for="ua-user-source">Users, roles and <span data-bind="text: clientIdLabel() + 's'"></span> come from</label>
         <select id="ua-user-source" class="form-select form-select-sm" style="max-width: 260px;" data-bind="value: userSource">
-            <option value="code">My application's code</option>
-            <option value="sql">A SQL query on my database</option>
             <option value="portal">Dotnet Report Managed</option>
+            <option value="sso">Single sign-on (SSO)</option>
+            <option value="sql">A SQL query on my database</option>
+            <option value="code">My application's code</option>
         </select>
         <button class="btn btn-primary btn-sm" data-bind="click: saveUserSource, enable: userSource() !== savedUserSource()"><i class="fa fa-save"></i> Save</button>
         <span class="text-warning" title="Not saved yet" data-bind="visible: userSource() !== savedUserSource()"><i class="fa fa-exclamation-triangle"></i></span>
     </div>
-    <div class="alert alert-light border small py-2" data-bind="visible: userSource() === 'code'">
-        <i class="fa fa-code"></i> Your app fills in <code>settings.Users</code>, <code>settings.UserRoles</code> and <code>settings.ClientIds</code> in <code>GetSettings()</code>. Each tab shows its list.
+    <div class="alert alert-light border small py-2" data-bind="visible: userSource() === 'portal'">
+        <i class="fa fa-cloud"></i> Kept in your Dotnet Report account and managed on these tabs. People sign in with their email and password on the sign-in page.
+    </div>
+    <div class="card mb-3 border-info" data-bind="visible: userSource() === 'sso'">
+        <div class="card-body small">
+            <p class="mb-2"><i class="fa fa-key text-info"></i> People sign in through your organization's identity provider, such as Microsoft Entra ID, Okta, Auth0 or Google. The sign-in page shows an SSO button next to the email and password form, so Dotnet Report Managed sign-in keeps working too.</p>
+            <p class="fw-bold mb-1">To set it up</p>
+            <ol class="mb-2 ps-3">
+                <li>In your identity provider, add an OpenID Connect web application.</li>
+                <li>Set its sign-in redirect URL to <code data-bind="text: ssoRedirectUrl"></code> and its sign-out URL to <code data-bind="text: ssoSignOutUrl"></code>.</li>
+                <li>Copy its authority (issuer) URL, client ID and client secret.</li>
+                <li>Enter them in the Dotnet Report portal under <b>Install/Config &gt; Users &amp; sign-in</b> for this workspace, with sign-in set to <b>Dotnet Report</b>.</li>
+                <li>Optional: name the claims that hold the user ID, name, roles and <span data-bind="text: clientIdLabel"></span>, if your provider doesn't use the standard ones.</li>
+            </ol>
+            <p class="mb-2">Roles and <span data-bind="text: clientIdLabel() + 's'"></span> for access come from each person's sign-in claims, so use the same role names on the Roles tab. You can still add Dotnet Report Managed users on these tabs.</p>
+            <details>
+                <summary class="text-primary" style="cursor:pointer">Running your own backend service?</summary>
+                <p class="mt-2 mb-1">There's no portal for a self-hosted backend, so put the sign-in settings in this app's <code>appsettings.json</code>. When this section is there, the app uses it instead of the portal:</p>
+                <div class="ua-code">"dotNetReport": {
+  "signIn": {
+    "loginMode": "dotnetreport",
+    "signInSso": true,
+    "ssoAuthority": "https://login.microsoftonline.com/{tenant}/v2.0",
+    "ssoClientId": "your-client-id",
+    "ssoClientSecret": "your-client-secret",
+    "ssoRolesClaim": "roles",
+    "ssoClientIdClaim": "tenant_id"
+  }
+}</div>
+                <p class="mt-2 mb-0">On Docker, set the same values as environment variables, for example <code>dotNetReport__signIn__ssoAuthority</code>.</p>
+            </details>
+        </div>
     </div>
     <div class="alert alert-light border small py-2" data-bind="visible: userSource() === 'sql'">
         <i class="fa fa-database"></i> Read from your own database. Each tab has its own query.
+        <div class="mt-1 text-body"><i class="fa fa-info-circle text-info"></i> This only fills the user, role and <span data-bind="text: clientIdLabel"></span> lists used for access. It doesn't sign anyone in: people still sign in with a Dotnet Report Managed account or SSO.</div>
     </div>
-    <div class="alert alert-light border small py-2" data-bind="visible: userSource() === 'portal'">
-        <i class="fa fa-cloud"></i> Kept in your Dotnet Report account and managed on these tabs.
+    <div class="alert alert-light border small py-2" data-bind="visible: userSource() === 'code'">
+        <i class="fa fa-code"></i> Your app fills in <code>settings.Users</code>, <code>settings.UserRoles</code> and <code>settings.ClientIds</code> in <code>GetSettings()</code>. Each tab shows its list.
+        <div class="mt-1 text-body"><i class="fa fa-exclamation-triangle text-warning"></i> This needs code changes, so it only works when you run Dotnet Report from the open-source code on GitHub, or the NuGet package in your own app. A precompiled install, such as Docker or the Windows app, can't be changed; use Dotnet Report Managed or SSO instead.</div>
     </div>
     <!-- /ko -->
 
@@ -137,7 +170,7 @@
 
 
                 <!-- Managed users -->
-                <!-- ko if: userSource() === 'portal' || !isAdmin -->
+                <!-- ko if: managedSource() || !isAdmin -->
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <button class="btn btn-primary btn-sm" data-bind="click: newUser"><i class="fa fa-plus"></i> Add User</button>
                     <input class="form-control form-control-sm" style="max-width: 260px;" placeholder="Search users" data-bind="textInput: userSearch">
@@ -207,7 +240,7 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
             <div data-bind="visible: section() === 'roles'">
                 <div class="ua-section-title">Roles</div>
                 <p class="text-muted small">Give users roles, then grant roles access to reports and the permissions on the Permissions section.</p>
-                <!-- ko if: userSource() === 'portal' -->
+                <!-- ko if: managedSource() -->
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <button class="btn btn-primary btn-sm" data-bind="click: newRole"><i class="fa fa-plus"></i> Add Role</button>
                     <input class="form-control form-control-sm" style="max-width: 260px;" placeholder="Search roles" data-bind="textInput: roleSearch">
@@ -235,7 +268,7 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
                     <i class="fa fa-info-circle"></i> <span data-bind="text: roleSearch() ? 'No roles match your search.' : 'No roles yet, click Add Role to create one.'"></span>
                 </div>
                 <!-- /ko -->
-                <!-- ko if: userSource() !== 'portal' -->
+                <!-- ko if: !managedSource() -->
                 <!-- ko if: userSource() === 'sql' -->
                 <div data-bind="template: { name: 'ua-sql-card', data: sqlRoles }"></div>
                 <!-- /ko -->

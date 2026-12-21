@@ -6,17 +6,33 @@
 }
 
 <style>
+    nav#sidebarMenu.sidebar { border-right: 0; }
+    body > .container-fluid > .row { margin: 0 calc(var(--bs-gutter-x, 1.5rem) * -.5); padding: 0; }
+    body main[role="main"] { padding: 0 0 60px 48px !important; }
+    body main[role="main"] > div { padding: 0 !important; margin-bottom: 0 !important; }
     .home-hero {
-        background: linear-gradient(135deg, #0f0f1a 0%, #1a2744 50%, #0d3977 100%);
+        background: linear-gradient(120deg, #0b1526 0%, #10264b 55%, #0d4396 100%);
         color: #fff;
-        padding: 50px 24px 42px;
-        text-align: center;
-        border-radius: 0 0 20px 20px;
-        margin: -16px -12px 32px;
+        margin: 0 0 36px -48px;
+        padding: 64px 0 0 108px;
+        overflow: hidden;
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+        gap: 48px;
     }
-    .home-hero h1 { font-size: 2.2rem; font-weight: 800; margin-bottom: 10px; }
-    .home-hero p  { font-size: 1.05rem; opacity: .85; max-width: 560px; margin: 0 auto 20px; }
-    .home-hero .welcome-name { font-size: 1rem; opacity: .7; letter-spacing: .05em; margin-bottom: 8px; }
+    .home-hero .hero-text { padding-bottom: 64px; align-self: center; }
+    .home-hero h1 { font-size: 2.7rem; font-weight: 800; line-height: 1.15; margin-bottom: 16px; }
+    .home-hero p  { font-size: 1.1rem; line-height: 1.6; color: #c6d4ea; max-width: 520px; margin: 0 0 28px; }
+    .home-hero .welcome-name { font-size: .9rem; color: #93a8ca; letter-spacing: .05em; margin: 0 0 10px; }
+    .hero-cta-row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .hero-shot { display: block; position: relative; align-self: end; height: 400px; }
+    .hero-shot img { position: absolute; top: 0; left: 0; height: 112%; max-width: none; border: 1px solid rgba(255,255,255,.16); border-radius: 14px 0 0 0; box-shadow: 0 24px 70px rgba(0,0,0,.5); }
+    @@media (max-width: 991px) {
+        .home-hero { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 40px 0 0 76px; }
+        .home-hero .hero-text { padding: 0 24px 32px 0; }
+        .home-hero h1 { font-size: 2rem; }
+        .hero-shot { height: 220px; }
+    }
 
     .feature-card {
         border: 1px solid #e9ecef;
@@ -96,20 +112,25 @@
 
 <!-- ── Hero ──────────────────────────────────────────────────────────────── -->
 <div class="home-hero">
-    @if (User.Identity.IsAuthenticated)
-    {
-        <p class="welcome-name">Logged in as @User.Identity.Name</p>
-    }
-    <h1>Welcome to Dotnet Report</h1>
-    <p>Your ad-hoc reporting and dashboard system is ready. Explore reports, build dashboards, and manage your data.</p>
-    <div class="d-flex justify-content-center gap-3 flex-wrap">
-        <a href="@Url.Action("Dashboard", "DotNetReport")" class="btn btn-light btn-lg px-4 fw-semibold">
-            <i class="fa fa-dashboard me-2"></i> Go to Dashboards
-        </a>
-        <a href="@Url.Action("Index", "DotNetReport")" class="btn btn-outline-light btn-lg px-4 fw-semibold">
-            <i class="fa fa-bar-chart me-2"></i> Browse Reports
-        </a>
+    <div class="hero-text">
+        @if (User.Identity.IsAuthenticated)
+        {
+            <p class="welcome-name">Logged in as @User.Identity.Name</p>
+        }
+        <h1>Welcome to Dotnet Report</h1>
+        <p>Your ad-hoc reporting and dashboard system is ready. Explore reports, build dashboards, and manage your data.</p>
+        <div class="hero-cta-row">
+            <a href="@Url.Action("Dashboard", "DotNetReport")" class="btn btn-light btn-lg px-4 fw-semibold">
+                <i class="fa fa-dashboard me-2"></i> Go to Dashboards
+            </a>
+            <a href="@Url.Action("Index", "DotNetReport")" class="btn btn-primary btn-lg px-4 fw-semibold">
+                <i class="fa fa-bar-chart me-2"></i> Browse Reports
+            </a>
+        </div>
     </div>
+    <a class="hero-shot" href="@Url.Action("Dashboard", "DotNetReport")" title="Open the dashboards">
+        <img src="~/img/home-dashboard.jpg" alt="A sales dashboard built with Dotnet Report" />
+    </a>
 </div>
 
 <div class="container pb-5">

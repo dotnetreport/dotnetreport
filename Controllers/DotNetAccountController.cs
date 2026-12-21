@@ -25,9 +25,10 @@ namespace ReportBuilder.Web.Controllers
             public bool ShowPassword { get; set; }
             public bool ShowSso { get; set; }
             public bool SsoNotReady { get; set; }
-            public bool EmbedOnly { get; set; }
             public bool SignedOut { get; set; }
             public string SsoButtonText { get; set; } = "";
+            public string WorkspaceName { get; set; } = "";
+            public bool FromAppSettings { get; set; }
         }
 
         [HttpGet]
@@ -49,7 +50,7 @@ namespace ReportBuilder.Web.Controllers
         {
             var s = await DotNetReportSignIn.GetSettingsAsync(_configuration);
             returnUrl = DotNetReportSignIn.SafeReturnUrl(returnUrl);
-            if (!s.SignsInUsers || !s.SignInPassword) return NotFound();
+            if (!s.SignsInUsers) return NotFound();
 
             var key = (HttpContext.Connection.RemoteIpAddress?.ToString() ?? "") + "|" + (email ?? "").Trim().ToLowerInvariant();
             if (FailedLogins.TryGetValue(key, out var failed) && failed.count >= 5 && failed.until > DateTime.UtcNow)
@@ -76,8 +77,7 @@ namespace ReportBuilder.Web.Controllers
         public async Task<IActionResult> Sso(string returnUrl = "")
         {
             var s = await DotNetReportSignIn.GetSettingsAsync(_configuration);
-            if (!s.SignsInUsers || !s.SignInSso) return NotFound();
-            if (!SsoReady(s)) return RedirectToAction(nameof(Login), new { returnUrl });
+            if (!s.SignsInUsers || !s.SignInSso || !s.SsoReady) return RedirectToAction(nameof(Login), new { returnUrl });
             return Challenge(new AuthenticationProperties { RedirectUri = DotNetReportSignIn.SafeReturnUrl(returnUrl) }, DotNetReportSignIn.SsoScheme);
         }
 
@@ -115,17 +115,16 @@ namespace ReportBuilder.Web.Controllers
             return RedirectToAction(nameof(Login), new { signedOut = true });
         }
 
-        private static bool SsoReady(DotNetReportSignInSettings s) => !string.IsNullOrWhiteSpace(s.SsoAuthority) && !string.IsNullOrWhiteSpace(s.SsoClientId);
-
         private static LoginViewModel Model(DotNetReportSignInSettings s, string returnUrl, string email, string error) => new LoginViewModel
         {
             ReturnUrl = returnUrl,
             Email = email ?? "",
             Error = error ?? "",
-            ShowPassword = s.SignInPassword,
-            ShowSso = s.SignInSso && SsoReady(s),
-            SsoNotReady = s.SignInSso && !SsoReady(s),
-            EmbedOnly = s.SignInEmbedLink && !s.SignInPassword && !s.SignInSso,
+            ShowPassword = true,
+            ShowSso = s.SignInSso && s.SsoReady,
+            SsoNotReady = s.SignInSso && !s.SsoReady,
+            WorkspaceName = s.WorkspaceName ?? "",
+            FromAppSettings = s.FromAppSettings,
             SsoButtonText = string.IsNullOrWhiteSpace(s.SsoButtonText) ? "Sign in with single sign-on" : s.SsoButtonText
         };
     }

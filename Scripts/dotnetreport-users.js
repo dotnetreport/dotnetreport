@@ -51,6 +51,9 @@ var usersAccessViewModel = function (options) {
 	self.savedUserSource = ko.observable('code');
 	self.clientIdLabel = ko.observable('Client Id');
 	self.clientIds = ko.observableArray([]);   // catalog of { id, text }
+	self.managedSource = ko.pureComputed(function () { return self.userSource() === 'portal' || self.userSource() === 'sso'; });
+	self.ssoRedirectUrl = window.location.origin + '/dotnetreport/signin-oidc';
+	self.ssoSignOutUrl = window.location.origin + '/dotnetreport/signout-oidc';
 
 	self.permissionRows = _.map([
 		{ key: 'ManageAccess', title: 'Manage Access', icon: 'fa-key', desc: 'Change who can see and change Reports, Folders and Dashboards that belong to their own Client Id.' },
@@ -99,7 +102,7 @@ var usersAccessViewModel = function (options) {
 		});
 	};
 	self.userSource.subscribe(function (v) {
-		if (v === 'portal') self.loadManaged();
+		if (v === 'portal' || v === 'sso') self.loadManaged();
 		if (v === 'sql') self.loadSqlSources();
 	});
 
@@ -341,11 +344,11 @@ var usersAccessViewModel = function (options) {
 	self.editingClient = ko.observable(null);
 	self.clientSearch = ko.observable('');
 	// Like Users and Roles, the list comes from the users source; only Dotnet Report Managed is edited here
-	self.clientsEditable = ko.pureComputed(function () { return self.userSource() === 'portal'; });
+	self.clientsEditable = ko.pureComputed(function () { return self.managedSource(); });
 	self.sourceClients = ko.pureComputed(function () {
 		var source = self.userSource();
 		var asItem = function (c) { return (c && typeof c === 'object') ? { id: (c.id || c.Id || '').toString(), text: c.text || c.Text || c.id || c.Id || '' } : { id: c, text: c }; };
-		if (source === 'portal') return self.clientIds();
+		if (self.managedSource()) return self.clientIds();
 		if (source === 'sql') return _.map(self.sqlClients.rows(), asItem);
 		return _.map(self.codeClientIds(), asItem);
 	});
@@ -387,14 +390,14 @@ var usersAccessViewModel = function (options) {
 	// The roles and users to choose from, from whichever source is in use
 	self.roleChoices = ko.pureComputed(function () {
 		var source = self.userSource();
-		if (source === 'portal') return _.map(self.roles(), function (r) { return r.text; });
+		if (self.managedSource()) return _.map(self.roles(), function (r) { return r.text; });
 		if (source === 'sql') return _.map(self.sqlRoles.rows(), function (r) { return r.id; });
 		return self.codeRoles();
 	});
 	// Users as { id, text }: grants store the id, the list shows the name
 	self.userItems = ko.pureComputed(function () {
 		var source = self.userSource();
-		if (source === 'portal') return _.map(self.users(), function (u) { return { id: u.email, text: u.name ? u.name + ' (' + u.email + ')' : u.email }; });
+		if (self.managedSource()) return _.map(self.users(), function (u) { return { id: u.email, text: u.name ? u.name + ' (' + u.email + ')' : u.email }; });
 		if (source === 'sql') return _.map(self.sqlUsers.rows(), function (u) { return { id: (u.id || '').toString(), text: u.text || u.id }; });
 		return _.map(self.codeUsers(), function (u) {
 			return (u && typeof u === 'object') ? { id: (u.id || u.text || '').toString(), text: u.text || u.id } : { id: u, text: u };
@@ -453,7 +456,7 @@ var usersAccessViewModel = function (options) {
 	// ---------- Load ----------
 	self.init = function () {
 		self.loadSettings().done(function () {
-			if (self.savedUserSource() === 'portal' || !self.isAdmin) self.loadManaged();
+			if (self.savedUserSource() === 'portal' || self.savedUserSource() === 'sso' || !self.isAdmin) self.loadManaged();
 			if (self.savedUserSource() === 'sql' && self.isAdmin) self.loadSqlSources();
 		});
 	};

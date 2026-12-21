@@ -63,7 +63,7 @@
                                 <i class="fa fa-user-circle"></i> @User.Identity.Name
                             </a>
                             <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="userDropdown">
-                                @if (ViewBag.ShowUsersPage == true)
+                                @if (ViewBag.ShowUsersPage == true || ClaimsHelper.HasAnyRequiredClaim(User as System.Security.Claims.ClaimsPrincipal, ClaimsStore.AllowAdminMode, ClaimsStore.AllowManageUsersAndRoles))
                                 {
                                     <li><a class="dropdown-item" href="/DotnetSetup/Users"><span class="fa fa-users"></span> Users &amp; Access</a></li>
                                 }
@@ -118,7 +118,7 @@
                                     <i class="fa fa-fw fa-bar-chart"></i> <span class="menu-text">Reports</span>
                                 </a>
                             </li>
-                            @if (ViewBag.ShowUsersPage == true)
+                            @if (ViewBag.ShowUsersPage == true || ClaimsHelper.HasAnyRequiredClaim(User as System.Security.Claims.ClaimsPrincipal, ClaimsStore.AllowAdminMode, ClaimsStore.AllowManageUsersAndRoles))
                             {
                                 <li class="nav-item">
                                     <a class="nav-link text-secondary" href="/DotnetSetup/Users" title="Users &amp; Access">

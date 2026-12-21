@@ -1404,6 +1404,15 @@ namespace ReportBuilder.Web.Controllers
 
         private AccountUsersResult GetManagedUsersAndRoles(DotNetReportSettings settings)
         {
+            var result = GetManagedUsersAndRoles(settings, null);
+            if (result?.userSource != "sso") return result;
+            var managed = GetManagedUsersAndRoles(settings, "portal");
+            if (managed != null) managed.userSource = "sso";
+            return managed ?? result;
+        }
+
+        private AccountUsersResult GetManagedUsersAndRoles(DotNetReportSettings settings, string source)
+        {
             if (string.IsNullOrEmpty(settings.AccountApiToken)) return null;
 
             try
@@ -1414,7 +1423,8 @@ namespace ReportBuilder.Web.Controllers
                     var content = new FormUrlEncodedContent(new[]
                     {
                         new KeyValuePair<string, string>("account", settings.AccountApiToken),
-                        new KeyValuePair<string, string>("dataConnect", settings.DataConnectApiToken)
+                        new KeyValuePair<string, string>("dataConnect", settings.DataConnectApiToken),
+                        new KeyValuePair<string, string>("source", source ?? "")
                     });
                     var response = client.PostAsync(new Uri(settings.ApiUrl + "/ReportApi/GetAccountUsersAndRoles"), content).Result;
                     if (!response.IsSuccessStatusCode) return null;
@@ -1735,7 +1745,7 @@ namespace ReportBuilder.Web.Controllers
             var codeClientIds = settings.ClientIds.Select(c => (object)new AccountListItem { id = c, text = c }).ToList();
             List<object> users, clientIds;
             List<string> userRoles;
-            if (userSource == "portal")
+            if (userSource == "portal" || userSource == "sso")
             {
                 // Access is granted by email, so it matches the settings.UserId an application passes in.
                 users = managed.users.Select(u => (object)new AccountListItem { id = u.email, text = u.email }).ToList();

@@ -52,6 +52,8 @@ namespace ReportBuilder.Web.Models
         public Dictionary<string, AccessGrant> AccessGrants { get; set; } = new Dictionary<string, AccessGrant>();
 
         [JsonIgnore] public bool LoadFailed { get; set; }
+        [JsonIgnore] public bool FromAppSettings { get; set; }
+        [JsonIgnore] public string WorkspaceName { get; set; } = "";
 
         [JsonIgnore]
         public string Mode
@@ -59,12 +61,14 @@ namespace ReportBuilder.Web.Models
             get
             {
                 var mode = (LoginMode ?? "").Trim().ToLowerInvariant();
-                if (mode == "host" || mode == "code" || mode == "dotnetreport") return mode;
+                if (mode == "host") return DotNetReportSignIn.HostLoginAvailable ? mode : "dotnetreport";
+                if (mode == "code" || mode == "dotnetreport") return mode;
                 return SignInPassword || SignInSso || SignInEmbedLink ? "dotnetreport" : "code";
             }
         }
 
-        [JsonIgnore] public bool SignsInUsers => Mode == "dotnetreport" && (SignInPassword || SignInSso || SignInEmbedLink);
+        [JsonIgnore] public bool SignsInUsers => Mode == "dotnetreport";
+        [JsonIgnore] public bool SsoReady => !string.IsNullOrWhiteSpace(SsoAuthority) && !string.IsNullOrWhiteSpace(SsoClientId);
         [JsonIgnore] public bool UsesHostLogin => Mode == "host";
         [JsonIgnore] public bool IsActive => SignsInUsers || UsesHostLogin;
         [JsonIgnore] public List<DataFilterRule> ActiveRules => (DataFilterRules ?? new List<DataFilterRule>()).Where(r => !string.IsNullOrWhiteSpace(r.Column) && !string.IsNullOrWhiteSpace(r.Claim)).ToList();
@@ -105,6 +109,7 @@ namespace ReportBuilder.Web.Models
         private static DateTime _cachedUntil = DateTime.MinValue;
         private static string _ssoFingerprint = "";
         private static IOptionsMonitorCache<OpenIdConnectOptions> _ssoOptionsCache;
+        public static bool HostLoginAvailable { get; set; } = true;
 
         public static IServiceCollection AddDotNetReportSignIn(this IServiceCollection services, IConfiguration configuration)
         {
@@ -194,6 +199,8 @@ namespace ReportBuilder.Web.Models
         public static WebApplication UseDotNetReportSignIn(this WebApplication app)
         {
             _ssoOptionsCache = app.Services.GetService<IOptionsMonitorCache<OpenIdConnectOptions>>();
+            var defaultChallenge = app.Services.GetService<IAuthenticationSchemeProvider>()?.GetDefaultChallengeSchemeAsync().GetAwaiter().GetResult();
+            HostLoginAvailable = defaultChallenge != null && defaultChallenge.Name != Scheme && defaultChallenge.Name != SsoScheme;
             var configuration = app.Configuration;
 
             app.UseCookiePolicy();
@@ -263,7 +270,7 @@ namespace ReportBuilder.Web.Models
                     return;
                 }
 
-                var missing = MissingRequiredClaims(ctx.User, s);
+                var missing = ResolveUser(ctx.User, s).IsAdmin ? new List<string>() : MissingRequiredClaims(ctx.User, s);
                 if (missing.Count > 0)
                 {
                     ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -328,7 +335,9 @@ namespace ReportBuilder.Web.Models
             var local = configuration.GetSection("dotNetReport:signIn");
             if (local.Exists())
             {
-                return local.Get<DotNetReportSignInSettings>() ?? new DotNetReportSignInSettings();
+                var fromConfig = local.Get<DotNetReportSignInSettings>() ?? new DotNetReportSignInSettings();
+                fromConfig.FromAppSettings = true;
+                return fromConfig;
             }
 
             var apiUrl = configuration.GetValue<string>("dotNetReport:apiUrl");
@@ -346,8 +355,10 @@ namespace ReportBuilder.Web.Models
                 var json = await response.Content.ReadAsStringAsync();
                 try
                 {
-                    return JsonSerializer.Deserialize<DotNetReportSignInSettings>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString })
+                    var loaded = JsonSerializer.Deserialize<DotNetReportSignInSettings>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString })
                         ?? new DotNetReportSignInSettings();
+                    loaded.WorkspaceName = await LoadWorkspaceNameAsync(apiUrl, account, dataConnect);
+                    return loaded;
                 }
                 catch (JsonException)
                 {
@@ -358,6 +369,27 @@ namespace ReportBuilder.Web.Models
             {
                 return new DotNetReportSignInSettings { LoadFailed = true };
             }
+        }
+
+        private static async Task<string> LoadWorkspaceNameAsync(string apiUrl, string account, string dataConnect)
+        {
+            if (string.IsNullOrWhiteSpace(dataConnect)) return "";
+            try
+            {
+                var url = apiUrl.TrimEnd('/') + "/ReportApi/GetDataConnections?account=" + Uri.EscapeDataString(account) + "&dataConnect=" + Uri.EscapeDataString(dataConnect);
+                using var response = await Http.GetAsync(url);
+                if (!response.IsSuccessStatusCode) return "";
+                using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                if (doc.RootElement.ValueKind != JsonValueKind.Array) return "";
+                foreach (var dc in doc.RootElement.EnumerateArray())
+                {
+                    var guid = dc.TryGetProperty("DataConnectGuid", out var g) ? g.ToString() : "";
+                    if (string.Equals(guid, dataConnect.Trim(), StringComparison.OrdinalIgnoreCase))
+                        return dc.TryGetProperty("DataConnectName", out var n) ? n.ToString() : "";
+                }
+            }
+            catch { }
+            return "";
         }
 
         private static string FrameAncestors(DotNetReportSignInSettings s)
@@ -442,6 +474,7 @@ namespace ReportBuilder.Web.Models
             if (granted(SetupPageGrant)) types.Add(ClaimsStore.AllowSetupPageAccess);
             if (granted(DotNetReportPermissions.ManageUsers)) types.Add(ClaimsStore.AllowManageUsersAndRoles);
             if (IsAdmin(user, s)) types.Add(ClaimsStore.AllowAdminMode);
+            if (user.IsAdmin) types.AddRange(new[] { ClaimsStore.AllowSetupPageAccess, ClaimsStore.AllowManageUsersAndRoles });
             if (!(principal.Identity is ClaimsIdentity identity)) return;
             foreach (var type in types.Where(t => !principal.HasClaim(c => c.Type == t))) identity.AddClaim(new Claim(type, "1"));
         }
@@ -546,7 +579,7 @@ namespace ReportBuilder.Web.Models
             claims.AddRange(raw.Select(c => new Claim(c.Type, c.Value)));
 
             var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme, ClaimName, ClaimRole));
-            var missing = MissingRequiredClaims(principal, s);
+            var missing = isAdmin ? new List<string>() : MissingRequiredClaims(principal, s);
             if (missing.Count > 0)
             {
                 error = "The sign-in is missing a valid value for: " + string.Join(", ", missing);

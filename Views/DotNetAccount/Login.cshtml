@@ -1,80 +1,115 @@
 ﻿@model ReportBuilder.Web.Controllers.DotNetAccountController.LoginViewModel
 @{
-    Layout = null;
+    Layout = "~/Views/shared/_Layout.Report.cshtml";
+    ViewBag.Title = "Sign in";
 }
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sign in - Dotnet Report</title>
-    <link href="~/lib/bootstrap/css/bootstrap.min.css" rel="stylesheet" />
-    <link href="~/lib/font-awesome/css/font-awesome.min.css" rel="stylesheet" />
-    <style>
-        body { background: #f4f6f8; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
-        .signin { width: 100%; max-width: 380px; background: #fff; border: 1px solid #dde2e7; border-radius: .5rem; padding: 28px; }
-        .divider { display: flex; align-items: center; gap: 10px; color: #6c757d; font-size: .8rem; margin: 16px 0; }
-        .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid #dde2e7; }
-    </style>
-</head>
-<body>
-    <main class="signin">
-        <img src="~/img/report-logo.png" alt="Dotnet Report" style="width:140px" class="mb-3" />
-        <h1 class="h5 mb-3">Sign in to reports</h1>
 
-        @if (!string.IsNullOrEmpty(Model.Error))
-        {
-            <div class="alert alert-danger py-2 small" role="alert">@Model.Error</div>
-        }
-        else if (Model.SignedOut)
-        {
-            <div class="alert alert-success py-2 small" role="status">You're signed out.</div>
-        }
+@await Html.PartialAsync("_AuthStyles")
 
-        @if (Model.SsoNotReady)
-        {
-            <div class="alert alert-warning py-2 small" role="alert">Single sign-on is turned on but isn't finished. It needs the identity provider address and client id. Ask your admin to complete it in the Dotnet Report portal, under Install/Config &gt; Users and sign-in.</div>
-        }
+<style>
+    .auth-divider { display: flex; align-items: center; gap: 10px; color: #6c757d; font-size: .8rem; margin: 22px 0 14px; }
+    .auth-divider::before, .auth-divider::after { content: ""; flex: 1; border-top: 1px solid #e5e7eb; }
+    .auth-sso { width: 100%; padding: 10px; font-weight: 600; border-radius: 8px; }
+    .auth-workspace { font-size: .78rem; color: #9ca3af; margin-top: 18px; text-align: center; }
+</style>
 
-        @if (Model.ShowPassword)
-        {
-            <form method="post" action="@Url.Action("Login")">
+<div class="auth-wrap">
+    <div class="auth-card">
+
+        <div class="auth-panel">
+            <img src="~/img/report-logo.png" alt="Dotnet Report" />
+            <h2>Welcome back</h2>
+            <p>Sign in to access your reports, dashboards, and data insights.</p>
+            <div class="auth-feature"><i class="fa fa-bar-chart"></i> Ad-hoc report builder</div>
+            <div class="auth-feature"><i class="fa fa-dashboard"></i> Live drag-and-drop dashboards</div>
+            <div class="auth-feature"><i class="fa fa-lock"></i> Role-based access control</div>
+        </div>
+
+        <div class="auth-form-panel">
+            <h3>Sign in to your account</h3>
+            <p class="auth-sub">Enter your credentials below to continue</p>
+
+            @if (!string.IsNullOrEmpty(Model.Error))
+            {
+                <div class="alert alert-danger py-2 px-3 mb-3" style="font-size:.85rem;" role="alert">
+                    <i class="fa fa-exclamation-circle me-1"></i> @Model.Error
+                </div>
+            }
+            else if (Model.SignedOut)
+            {
+                <div class="alert alert-success py-2 px-3 mb-3" style="font-size:.85rem;" role="status">
+                    <i class="fa fa-check-circle me-1"></i> You're signed out.
+                </div>
+            }
+
+            @if (Model.SsoNotReady)
+            {
+                <div class="alert alert-warning py-2 px-3 mb-3" style="font-size:.85rem;" role="alert">
+                    <i class="fa fa-exclamation-triangle me-1"></i> Single sign-on is turned on but isn't finished. It needs the identity provider address and client id.
+                </div>
+            }
+
+            <form class="needs-validation" method="post" action="@Url.Action("Login")">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
-                <div class="mb-2">
-                    <label class="form-label small" for="email">Email</label>
-                    <input class="form-control" id="email" name="email" type="email" autocomplete="username" value="@Model.Email" required autofocus />
+                <div class="mb-3">
+                    <label class="form-label" for="email">Email</label>
+                    <input class="form-control" id="email" name="email" type="email" autocomplete="username" placeholder="you@example.com" value="@Model.Email" required autofocus />
                 </div>
                 <div class="mb-3">
-                    <label class="form-label small" for="password">Password</label>
-                    <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required />
+                    <label class="form-label" for="password">Password</label>
+                    <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required />
                 </div>
-                <button type="submit" class="btn btn-primary w-100">Sign in</button>
+                <button type="submit" id="loginBtn" class="btn btn-primary auth-btn">
+                    <i class="fa fa-sign-in me-2"></i> Sign In
+                </button>
             </form>
-        }
 
-        @if (Model.ShowPassword && Model.ShowSso)
-        {
-            <div class="divider">or</div>
-        }
-
-        @if (Model.ShowSso)
-        {
-            @if (!Model.ShowPassword)
+            @if (Model.ShowSso)
             {
-                <p class="text-muted small">Your organization signs in with single sign-on. You'll go to your organization's sign-in page and come back here.</p>
+                <div class="auth-divider">Or sign in with</div>
+                <a class="btn btn-outline-secondary auth-sso" href="@Url.Action("Sso", new { returnUrl = Model.ReturnUrl })"><i class="fa fa-key me-2"></i>@Model.SsoButtonText</a>
             }
-            <a class="btn btn-outline-secondary w-100" href="@Url.Action("Sso", new { returnUrl = Model.ReturnUrl })"><i class="fa fa-key me-1"></i>@Model.SsoButtonText</a>
-        }
 
-        @if (Model.EmbedOnly)
-        {
-            <p class="text-muted small mb-0">These reports open from your application, which signs you in. Go back to your application and open reports again. If you were already in, your session may have ended.</p>
-        }
-        else if (!Model.ShowPassword && !Model.ShowSso && !Model.SsoNotReady)
-        {
-            <p class="text-muted small mb-0">Sign-in isn't set up yet. Ask your admin to choose how users sign in, in the Dotnet Report portal under Install/Config &gt; Users and sign-in.</p>
-        }
-    </main>
-</body>
-</html>
+            @if (!ReportBuilder.Web.Models.DotNetReportHelper.IsAccountConfigured)
+            {
+                <div class="auth-footer-link">
+                    Don't have an account? <a href="@Url.Action("Register", "Home")">Create one now</a>
+                </div>
+            }
+            else
+            {
+                <div class="auth-footer-link">
+                    Need access? Ask your account admin to add you as a user.
+                </div>
+            }
+
+            @if (Model.FromAppSettings)
+            {
+                <div class="auth-workspace"><i class="fa fa-cog me-1"></i>Sign-in settings from this app's appsettings</div>
+            }
+            else if (!string.IsNullOrEmpty(Model.WorkspaceName))
+            {
+                <div class="auth-workspace"><i class="fa fa-database me-1"></i>Workspace: @Model.WorkspaceName</div>
+            }
+        </div>
+
+    </div>
+</div>
+
+<div id="authOverlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:9999; align-items:center; justify-content:center; flex-direction:column; gap:14px;">
+    <div class="spinner-border text-light" style="width:3rem;height:3rem;" role="status"><span class="visually-hidden">Loading…</span></div>
+    <span style="color:#fff; font-size:.95rem; font-weight:600; letter-spacing:.02em;">Signing in…</span>
+</div>
+
+@section scripts {
+    <script>
+        (function () {
+            $('form.needs-validation').on('submit', function () {
+                if (!this.checkValidity()) return;
+                $('#loginBtn').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Signing in…');
+                $('#authOverlay').css('display', 'flex');
+            });
+        })();
+    </script>
+}

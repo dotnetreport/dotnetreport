@@ -160,6 +160,7 @@ gulp.task("scripts", function (done) {
 		pump(
 			gulp.src("Content/img/report-logo.png", { encoding: false }),
 			gulp.src("Content/img/report-main.png", { encoding: false }),
+			gulp.src("Content/img/home-dashboard.jpg", { encoding: false }),
 			gulp.dest("wwwroot/img/"),
 			cb
 		);
