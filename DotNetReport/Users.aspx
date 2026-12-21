@@ -19,6 +19,7 @@
             ajaxcall({ url: svc + 'GetUsersAndRoles' }).done(function (data) {
                 if (data.d) data = data.d;
                 showUsersAccessLink(data);
+                window.currentUserId = data.currentUserId || window.currentUserId;
                 var vm = new usersAccessViewModel({
                     userSettings: data,
                     apiUrl: svc + 'CallReportApi',

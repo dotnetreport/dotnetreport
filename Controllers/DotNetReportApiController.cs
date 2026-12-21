@@ -249,7 +249,9 @@ namespace ReportBuilder.Web.Controllers
             "/ReportApi/ChangeAccountSettings",
             "/ReportApi/GetAccountInfo",
             "/ReportApi/SaveAccountRole",
-            "/ReportApi/DeleteAccountRole"
+            "/ReportApi/DeleteAccountRole",
+            "/ReportApi/SaveDataDrivenQuery",
+            "/ReportApi/DeleteDataDrivenQuery"
         };
 
         // Admin Mode or the matching permission; the Api checks again
@@ -345,6 +347,30 @@ namespace ReportBuilder.Web.Controllers
             }
         }
 
+        private static string WithoutDataDrivenSql(string json)
+        {
+            try
+            {
+                var node = Newtonsoft.Json.Linq.JToken.Parse(json);
+                var root = node is Newtonsoft.Json.Linq.JObject o && o["d"] is Newtonsoft.Json.Linq.JObject d ? d : node as Newtonsoft.Json.Linq.JObject;
+                if (root?["result"] is Newtonsoft.Json.Linq.JObject r) root = r;
+                if (root?["queries"] is Newtonsoft.Json.Linq.JArray queries)
+                {
+                    foreach (var q in queries.OfType<Newtonsoft.Json.Linq.JObject>())
+                    {
+                        foreach (var k in q.Properties().Select(p => p.Name).Where(k => string.Equals(k, "sqlQuery", StringComparison.OrdinalIgnoreCase)).ToList())
+                            q.Remove(k);
+                    }
+                    return node.ToString(Newtonsoft.Json.Formatting.None);
+                }
+                return json;
+            }
+            catch
+            {
+                return "{\"queries\":[]}";
+            }
+        }
+
         private class UserPermissionsResult
         {
             public List<string> permissions { get; set; }
@@ -417,9 +443,12 @@ namespace ReportBuilder.Web.Controllers
                     {
                         data["settings"] = WithoutEmailSettings(accountSettingsJson);
                     }
+                    var includeSql = settings.CanUseAdminMode && data.ContainsKey("includeSql")
+                        && string.Equals(Convert.ToString((object)data["includeSql"]), "true", StringComparison.OrdinalIgnoreCase);
                     var adminMode = false; var dashboardId = 0; var folderId = 0; var reportId = 0;
                     foreach (var key in data.Keys)
                     {
+                        if (string.Equals(key, "includeSql", StringComparison.OrdinalIgnoreCase)) continue;
                         if (key == "dataConnect" && data[key] != null)
                         {
                             requestData["dataConnect"] = data[key];
@@ -493,6 +522,10 @@ namespace ReportBuilder.Web.Controllers
                     var response = await client.PostAsync(new Uri(settings.ApiUrl + methodName), content);
                     var stringContent = await response.Content.ReadAsStringAsync();
                     if (viewOnly && response.IsSuccessStatusCode) stringContent = DotNetReportPermissions.HideChangeOptions(stringContent);
+                    if (!includeSql && response.IsSuccessStatusCode && methodName.Equals("/ReportApi/GetDataDrivenQueries", StringComparison.OrdinalIgnoreCase))
+                    {
+                        stringContent = WithoutDataDrivenSql(stringContent);
+                    }
 
                     // Permission grants may have just changed
                     if (response.IsSuccessStatusCode && methodName.Equals("/ReportApi/ChangeAccountSettings", StringComparison.OrdinalIgnoreCase))

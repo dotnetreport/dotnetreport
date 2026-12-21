@@ -113,6 +113,7 @@ namespace ReportBuilder.Web.Jobs
 
         #region Schedule diagnostics
         private static readonly object _diagLock = new object();
+        private static DateTime? _lastPassStartUtc;
         private static bool? _diagEnabled;
 
         private static bool DiagEnabled
@@ -176,7 +177,8 @@ namespace ReportBuilder.Web.Jobs
             string lastRunFromDb,
             DateTime? scheduleStart,
             DateTime? scheduleEnd,
-            DateTime? currentTimeToTest = null)
+            DateTime? currentTimeToTest = null,
+            DateTime? lookBackFromUtc = null)
         {
             TimeZoneInfo targetTimeZone = !String.IsNullOrEmpty(timeZoneId)
                     ? TimeZoneInfo.FindSystemTimeZoneById(timeZoneId)
@@ -200,8 +202,8 @@ namespace ReportBuilder.Web.Jobs
             // A stale LastRun puts the next occurrence in the past, where it can never fire again.
             var anchor = lastRun;
             if (scheduleStart.HasValue && anchor < scheduleStart.Value) anchor = scheduleStart.Value;
-            var nowInTargetTz = TimeZoneInfo.ConvertTime(new DateTimeOffset(utcNow), targetTimeZone);
-            if (anchor < nowInTargetTz.AddMinutes(-10)) anchor = nowInTargetTz.AddMinutes(-10);
+            var floor = TimeZoneInfo.ConvertTime(new DateTimeOffset(lookBackFromUtc < utcNow.AddMinutes(-10) ? DateTime.SpecifyKind(lookBackFromUtc.Value, DateTimeKind.Utc) : utcNow.AddMinutes(-10)), targetTimeZone);
+            if (anchor < floor) anchor = floor;
             if (anchor != lastRun) nextRun = chron.GetTimeAfter(anchor);
 
             var _nextRun = (nextRun.HasValue ? nextRun.Value.ToLocalTime().DateTime : (DateTime?)null);
@@ -225,6 +227,7 @@ namespace ReportBuilder.Web.Jobs
 
         async Task IJob.Execute(IJobExecutionContext context)
         {
+            var passStartUtc = DateTime.UtcNow;
             var apiUrl = ConfigurationManager.AppSettings["dotNetReport.apiUrl"];
             var accountApiKey = ConfigurationManager.AppSettings["dotNetReport.accountApiToken"];
             var databaseApiKey = DotNetReportHelper.CurrentDataConnect;
@@ -278,7 +281,8 @@ namespace ReportBuilder.Web.Jobs
                                  schedule.TimeZone,
                                  schedule.LastRun ?? DateTime.UtcNow.AddMinutes(-10).ToString(CultureInfo.InvariantCulture),
                                  schedule.ScheduleStart,
-                                 schedule.ScheduleEnd);
+                                 schedule.ScheduleEnd,
+                                 lookBackFromUtc: _lastPassStartUtc);
 
                             schedule.NextRun = nextRun;
 
@@ -580,6 +584,7 @@ namespace ReportBuilder.Web.Jobs
                     }
                 }
             }
+            _lastPassStartUtc = passStartUtc;
         }
 
         private static bool IsMatrix(DotNetReportScheduleModel r) => string.Equals(r?.ReportType, "Matrix", StringComparison.OrdinalIgnoreCase);
