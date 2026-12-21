@@ -68,6 +68,14 @@
         visibility: visible !important;
         }
 
+        .dr-render-rows {
+            white-space: normal;
+        }
+
+            .dr-render-rows table {
+                white-space: nowrap;
+            }
+
         .filter-detail-logic {
         font-weight: 600;
         font-size: 0.8em;
@@ -153,8 +161,12 @@
                 <div class="report-chart" data-bind="attr: {id: 'chart_div_' + ReportID(), 'data-chart-uid': _chartUid}, visible: isChart"></div>
                 <!-- /ko -->
                 <div data-bind="with: ReportResult" class="small">
-                    <div data-bind="visible: !ReportData()">
+                    <div data-bind="visible: !ReportData() && !HasError()">
                         <div class="report-spinner"></div>
+                    </div>
+                    <div class="alert alert-danger" data-bind="visible: HasError">
+                        <b>An error occurred while running this sub report</b>
+                        <div data-bind="text: Exception"></div>
                     </div>
                     <!-- ko if: !$parent._isPlaceholder -->
                     <div data-bind="template: 'report-template', data: $data"></div>
@@ -486,22 +498,22 @@
         if (reportData && reportData() && reportData().Rows) {
         var rows = ko.unwrap(reportData().Rows);
 
-        _.forEach(rows, function(row) {
-        if (row.subReportsRan) {
-        var subReports = ko.unwrap(row.subReportsRan);
-        _.forEach(subReports, function(subReport) {
-        if (subReport.ReportResult && subReport.ReportResult()) {
-        if (!subReport.ReportResult().ReportData || !subReport.ReportResult().ReportData()) {
-        allReportsLoaded = false;
-        }
-        } else {
-        allReportsLoaded = false;
-        }
-        });
-        }
-        });
-        }
-        }
+                    _.forEach(rows, function(row) {
+                        if (row.subReportsRan) {
+                            var subReports = ko.unwrap(row.subReportsRan);
+                            _.forEach(subReports, function(subReport) {
+                                if (subReport.ReportResult && subReport.ReportResult()) {
+                                    if (!subReport.ReportResult().HasError() && (!subReport.ReportResult().ReportData || !subReport.ReportResult().ReportData())) {
+                                        allReportsLoaded = false;
+                                    }
+                                } else {
+                                    allReportsLoaded = false;
+                                }
+                            });
+                        }
+                    });
+                }
+            }
 
         return allReportsLoaded;
         }

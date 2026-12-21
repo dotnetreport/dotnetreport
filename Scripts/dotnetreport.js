@@ -332,6 +332,50 @@ function linkFieldViewModel(args, options, adminMode, savedReports, allFolders, 
 	}
 }
 
+// Imports linked reports before the reports that use them, so those can link to the imported copies.
+function importReportsInOrder(reports, importOne) {
+	var copies = {};
+	var links = function (data) {
+		return _.filter(_.map(data && data.GroupFunctionList, 'LinkFieldItem'), function (l) { return l && l.LinksToReport && l.LinkedToReportId; });
+	};
+	var remaining = _.map(reports, function (r) { return { id: r.reportId || (r.data && r.data.ReportID), report: r }; });
+
+	var useCopies = function (data) {
+		_.forEach(links(data), function (l) {
+			var copy = copies[l.LinkedToReportId];
+			if (!copy) return;
+			// the Api finds the linked report by its name and folder
+			l.LinkedToReportId = copy.reportId;
+			l.LinkedReportName = copy.reportName;
+			l.LinkedReportFolderName = copy.folderName;
+		});
+		if (!data || typeof data.ReportSettings !== 'string' || !data.ReportSettings) return;
+		var settings;
+		try { settings = JSON.parse(data.ReportSettings); } catch (e) { return; }
+		var changed = _.filter(settings && settings.subReports, function (s) { return copies[s.reportId]; });
+		_.forEach(changed, function (s) { s.reportId = copies[s.reportId].reportId; });
+		if (changed.length) data.ReportSettings = JSON.stringify(settings);
+	};
+
+	var next = function () {
+		if (!remaining.length) return $.Deferred().resolve().promise();
+		var ready = _.reject(remaining, function (x) {
+			return _.some(links(x.report.data), function (l) {
+				return _.some(remaining, function (y) { return y !== x && y.id && y.id == l.LinkedToReportId; });
+			});
+		});
+		if (!ready.length) ready = remaining; // reports that link to each other
+		remaining = _.difference(remaining, ready);
+		return $.when.apply($, _.map(ready, function (x) {
+			useCopies(x.report.data);
+			return $.when(importOne(x.report)).then(function (copy) {
+				if (copy && copy.reportId && x.id) copies[x.id] = copy;
+			}, function () { return $.Deferred().resolve(); });
+		})).then(next);
+	};
+	return next();
+}
+
 function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEmailListUrl) {
 	var self = this;
 
@@ -487,7 +531,7 @@ function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEma
 		});
 	};
 
-	self.getTimezones();
+	if (getTimeZonesUrl !== false) self.getTimezones();
 	self.getPageOption = function (format) {
 		if (appSettings.showPageSize) {
 			let context = null;
@@ -529,8 +573,8 @@ function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEma
 			EmailQueryId: self.useEmailQuery() ? (self.emailQueryId() || null) : null,
 			UseEmailQuery: self.useEmailQuery(),
 			UserId: userId,
-			ScheduleStart: self.hasScheduleStart() ? self.scheduleStart() : '',
-			ScheduleEnd: self.hasScheduleEnd() ? self.scheduleEnd() : '',
+			ScheduleStart: self.hasScheduleStart() && self.selectedOption() != 'once' ? self.scheduleStart() : '',
+			ScheduleEnd: self.hasScheduleEnd() && self.selectedOption() != 'once' ? self.scheduleEnd() : '',
 			Format: JSON.stringify({
 				exportFormat: self.format(),
 				size: self.getPageOption(self.format())?.size || null,
@@ -594,6 +638,20 @@ function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEma
 		self.fromJs(null);
 	}
 }
+function presetScheduleOnce(sb, ext) {
+	var when = new Date(Date.now() + 15 * 60000);
+	var mins = Math.ceil(when.getMinutes() / 15) * 15;
+	when.setMinutes(mins, 0, 0);
+	var hour = when.getHours();
+	sb.hasSchedule(true);
+	sb.selectedOption('once');
+	sb.selectedDate(when.toLocaleDateString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' }));
+	sb.selectedHour(String(hour % 12 === 0 ? 12 : hour % 12));
+	sb.selectedMinute(('0' + when.getMinutes()).slice(-2));
+	sb.selectedAmPm(hour < 12 ? 'AM' : 'PM');
+	sb.format({ xlsx: 'EXCEL', csv: 'CSV', pdf: 'PDF', docx: 'WORD' }[ext] || 'EXCEL');
+}
+
 function PdfPageViewModel(appSettings, downloadPdf, downloadPdfAlt) {
 	var self = this;
 	self.isSaved = ko.observable(false);
@@ -809,6 +867,22 @@ function drFilterSummary(filter) {
 	};
 }
 
+function drOutsideClick(isOutside, close) {
+	var outside = false;
+	var down = function (event) { outside = isOutside(event); };
+	var click = function () {
+		if (!outside) return;
+		outside = false;
+		close();
+	};
+	return function (on) {
+		var change = on ? 'addEventListener' : 'removeEventListener';
+		outside = false;
+		document[change]('mousedown', down, true);
+		document[change]('click', click, true);
+	};
+}
+
 function drFlyPill(filter, reportVm) {
 	if (!filter.uiId) filter.uiId = generateUniqueId();
 	if (!filter.valueText) drFilterSummary(filter);
@@ -830,6 +904,7 @@ function drFlyPill(filter, reportVm) {
 	filter.tryCloseFlyEditor = function () {
 		var rows = $('[data-fly-filter-id="' + filter.uiId + '"]');
 		var row = rows.filter(':visible').length ? rows.filter(':visible') : rows;
+		if (document.activeElement && row.find(document.activeElement).length) $(document.activeElement).trigger('change');
 		var ok = true;
 		row.find('.dr-fly-editor').find('input, select').each(function () {
 			var valid = reportVm && reportVm.isInputValid ? reportVm.isInputValid(this) : true;
@@ -840,16 +915,11 @@ function drFlyPill(filter, reportVm) {
 		filter.flyEditing(false);
 		if (flyState() !== flySnapshot && typeof flyRunner === 'function') flyRunner();
 	};
-	var closeFlyOnOutsideClick = function (event) {
+	filter.flyEditing.subscribe(drOutsideClick(function (event) {
 		var rows = document.querySelectorAll('[data-fly-filter-id="' + filter.uiId + '"]');
-		if (!rows.length || _.some(rows, function (row) { return row.contains(event.target); })) return;
-		if ($(event.target).closest('.select2-container, .select2-dropdown, .ui-datepicker, .datepicker, .ui-autocomplete, .tribute-container, .popover').length) return;
-		filter.tryCloseFlyEditor();
-	};
-	filter.flyEditing.subscribe(function (on) {
-		document.removeEventListener('mousedown', closeFlyOnOutsideClick, true);
-		if (on) document.addEventListener('mousedown', closeFlyOnOutsideClick, true);
-	});
+		if (!rows.length || _.some(rows, function (row) { return row.contains(event.target); })) return false;
+		return !$(event.target).closest('.select2-container, .select2-dropdown, .ui-datepicker, .datepicker, .ui-autocomplete, .tribute-container, .popover').length;
+	}, function () { filter.tryCloseFlyEditor(); }));
 }
 
 function filterGroupViewModel(args) {
@@ -1027,16 +1097,11 @@ function filterGroupViewModel(args) {
 			});
 			if (ok) filter.editing(false);
 		};
-		var closeOnOutsideClick = function (event) {
+		var watchOutsideClicks = drOutsideClick(function (event) {
 			var rows = document.querySelectorAll('[data-filter-id="' + filter.uiId + '"]');
-			if (!rows.length || _.some(rows, function (row) { return row.contains(event.target); })) return;
-			if ($(event.target).closest('.select2-container, .select2-dropdown, .ui-datepicker, .datepicker, .ui-autocomplete, .tribute-container, .dr-format-panel, .popover').length) return;
-			filter.tryFinishEditing();
-		};
-		var watchOutsideClicks = function (on) {
-			document.removeEventListener('mousedown', closeOnOutsideClick, true);
-			if (on) document.addEventListener('mousedown', closeOnOutsideClick, true);
-		};
+			if (!rows.length || _.some(rows, function (row) { return row.contains(event.target); })) return false;
+			return !$(event.target).closest('.select2-container, .select2-dropdown, .ui-datepicker, .datepicker, .ui-autocomplete, .tribute-container, .dr-format-panel, .popover').length;
+		}, function () { filter.tryFinishEditing(); });
 		filter.editing.subscribe(watchOutsideClicks);
 		watchOutsideClicks(filter.editing());
 
@@ -1792,7 +1857,7 @@ var footerDesigner = function (options) {
 // Attaches the text autocomplete to a filter's inputs. Re-runnable, because the run view renders
 // its own copy of the inputs after the designer has already wired up its own.
 function attachFilterLookup(options, field, filter) {
-	if (!field || !field.fieldId || field.hasForeignKey || field.fieldType != 'Varchar') return;
+	if (!field || !field.fieldId || field.isProcParameter || field.hasForeignKey || field.fieldType != 'Varchar') return;
 	var attempts = 0;
 	var trySetupLookup = function () {
 		attempts++;
@@ -3397,6 +3462,7 @@ var reportViewModel = function (options) {
 	self.StoredProcId = ko.observable();
 	self.Parameters = ko.observableArray([]);
 	self.showParameters = ko.observable(true);
+	self.isPrintPage = function () { return options.printPage === true || self.ReportMode() === 'print'; };
 	self.pager = new pagerViewModel();
 	self.currentSql = ko.observable();
 	self.currentConnectKey = ko.observable();
@@ -3531,6 +3597,8 @@ var reportViewModel = function (options) {
 		showEmptyFolders: false,
 		useAltPdf: ko.observable(false),
 		altPdfRowLimit: 100,
+		exportRowLimit: 0,
+		exportRowLimitMode: 'warn',
 		useAltPivot: false,
 		dontXmlExport: false,
 		dontWordExport: false,
@@ -5640,7 +5708,7 @@ var reportViewModel = function (options) {
 				item.tableId !== undefined && item.tableId !== null && item.tableId != 0;
 		});
 	});
-	self.scheduleBuilder = new scheduleBuilder(self.userIdForSchedule, options.getTimeZonesUrl, self.appSettings, options.apiUrl, options.previewEmailListUrl);
+	self.scheduleBuilder = new scheduleBuilder(self.userIdForSchedule, self.isPrintPage() ? false : options.getTimeZonesUrl, self.appSettings, options.apiUrl, options.previewEmailListUrl);
 
 	self.ManageFolder = {
 		FolderName: ko.observable(),
@@ -5950,6 +6018,7 @@ var reportViewModel = function (options) {
 					function handleOverwriteConfirmation(reportName, callback) {
 						bootbox.dialog({
 							title: "Confirm Action",
+							onEscape: function () { callback('cancel'); },
 							message: `A report with the name "${reportName}" already exists. What would you like to do?`,
 							buttons: {
 								cancel: {
@@ -6019,18 +6088,11 @@ var reportViewModel = function (options) {
 						});
 
 						$.when.apply($, folderPromises).done(function () {
-							const allPromises = [];
-
-							reports.forEach(function (report) {
-								let folderId;
-								if (useSelectedFolder) {
-									folderId = self.SelectedFolder().Id;
-								} else {
-									const folderName = report.folder || report.folderName || "Imported Reports";
-									const folder = _.find(self.allFolders, f => f.FolderName === folderName);
-									if (!folder) return;
-									folderId = folder.Id;
-								}
+							importReportsInOrder(reports, function (report) {
+								const folder = useSelectedFolder ? self.SelectedFolder()
+									: _.find(self.allFolders, f => f.FolderName === (report.folder || report.folderName || "Imported Reports"));
+								if (!folder) return;
+								const folderId = folder.Id;
 
 								const reportName = report.reportName;
 								const existingReport = _.find(self.SavedReports(), function (r) {
@@ -6062,22 +6124,22 @@ var reportViewModel = function (options) {
 										}
 									}
 
-									return reportview.RunReport(true, true, false, report.data);
+									reportview.RunReport(true, true, false, report.data);
+									return $.when(reportview.importRequest).then(function () {
+										return { reportId: reportview.ReportID(), reportName: report.data.ReportName, folderName: folder.FolderName };
+									});
 								};
 
 								if (existingReport) {
 									const def = $.Deferred();
 									handleOverwriteConfirmation(reportName, function (action) {
-										if (action === 'cancel') def.resolve();
-										else importReport(action).done(() => def.resolve());
+										if (action === 'cancel') def.resolve({ reportId: existingReport.reportId, reportName: existingReport.reportName, folderName: folder.FolderName });
+										else importReport(action).then(def.resolve, def.reject);
 									});
-									allPromises.push(def.promise());
-								} else {
-									allPromises.push(importReport());
+									return def.promise();
 								}
-							});
-
-							$.when.apply($, allPromises).done(function () {
+								return importReport();
+							}).done(function () {
 								setTimeout(function () {
 									self.loadFolders().done(function () {
 										self.LoadAllSavedReports();
@@ -6394,43 +6456,46 @@ var reportViewModel = function (options) {
 				return;
 			}
 
-			// Validate required fields
-			var modal = $('#modal-schedule-report');
-			var curInputs = modal.find('input[required]:visible, select[required]:visible');
-			var isValid = true;
-			curInputs.removeClass('is-invalid');
-			for (var i = 0; i < curInputs.length; i++) {
-				if (!self.isInputValid(curInputs[i])) {
-					isValid = false;
-					$(curInputs[i]).addClass('is-invalid');
-				}
-			}
-			var emailInput = modal.find('input[data-bind*="emailTo"]');
-			var emailListSelect = modal.find('select[data-bind*="emailQueryId"]');
-			emailListSelect.removeClass('is-invalid');
-			var usesEmailQuery = scheduleData.UseEmailQuery === true;
-			if (usesEmailQuery && !(scheduleData.EmailQueryId > 0)) {
-				emailListSelect.addClass('is-invalid');
-				toastr.error('Please choose an Email List');
-				return;
-			}
-			var emailMissing = !usesEmailQuery && (!scheduleData.EmailTo || scheduleData.EmailTo.trim() === '');
-			if (emailMissing) emailInput.addClass('is-invalid');
-			if (!isValid || emailMissing) {
-				toastr.error(emailMissing ? 'Email is required to save a schedule' : 'Please complete the required fields');
-				return;
-			}
-
-			var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-			var emails = (scheduleData.EmailTo || '').split(',').map(function (e) { return e.trim(); }).filter(function (e) { return e !== ''; });
-			if (!usesEmailQuery && !emails.every(function (e) { return emailRegex.test(e); })) {
-				emailInput.addClass('is-invalid');
-				toastr.error('Please enter valid email address(es)');
-				return;
-			}
+			if (!self.isScheduleFormValid($('#modal-schedule-report'), scheduleData)) return;
 
 			m.persistSchedule(scheduleData);
 		}
+	};
+
+	self.isScheduleFormValid = function (modal, scheduleData) {
+		var curInputs = modal.find('input[required]:visible, select[required]:visible');
+		var isValid = true;
+		curInputs.removeClass('is-invalid');
+		for (var i = 0; i < curInputs.length; i++) {
+			if (!self.isInputValid(curInputs[i])) {
+				isValid = false;
+				$(curInputs[i]).addClass('is-invalid');
+			}
+		}
+		var emailInput = modal.find('input[data-bind*="emailTo"]');
+		var emailListSelect = modal.find('select[data-bind*="emailQueryId"]');
+		emailListSelect.removeClass('is-invalid');
+		var usesEmailQuery = scheduleData.UseEmailQuery === true;
+		if (usesEmailQuery && !(scheduleData.EmailQueryId > 0)) {
+			emailListSelect.addClass('is-invalid');
+			toastr.error('Please choose an Email List');
+			return false;
+		}
+		var emailMissing = !usesEmailQuery && (!scheduleData.EmailTo || scheduleData.EmailTo.trim() === '');
+		if (emailMissing) emailInput.addClass('is-invalid');
+		if (!isValid || emailMissing) {
+			toastr.error(emailMissing ? 'Email is required to save a schedule' : 'Please complete the required fields');
+			return false;
+		}
+
+		var emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+		var emails = (scheduleData.EmailTo || '').split(',').map(function (e) { return e.trim(); }).filter(function (e) { return e !== ''; });
+		if (!usesEmailQuery && !emails.every(function (e) { return emailRegex.test(e); })) {
+			emailInput.addClass('is-invalid');
+			toastr.error('Please enter valid email address(es)');
+			return false;
+		}
+		return true;
 	};
 
 	$(document).off('shown.bs.modal.schedopts').on('shown.bs.modal.schedopts', '#pdfOptionsScheduleModal, #wordOptionsScheduleModal', function () {
@@ -6830,7 +6895,21 @@ var reportViewModel = function (options) {
 			e.Value.subscribe(function (value) {
 				e.fmtValue(value)
 			})
-			e.Field = {
+			if (!e.ValueIn) {
+				e.Value2 = ko.observable(null);
+				e.fmtValue2 = ko.observable(null);
+				e.Valuetime = ko.observable();
+				e.Valuetime2 = ko.observable();
+				e.ValueIn = ko.observableArray([]);
+				e.ParentIn = ko.observableArray([]);
+				e.ParentList = ko.observableArray([]);
+				e.SearchLookupList = function () { };
+				e.SearchParentList = function () { };
+				e.SelectAllLookup = function () { e.ValueIn(_.map(e.LookupList(), 'id')); };
+				e.IsConditionalFilter = false;
+			}
+			e.ValueIn(e.Operator() == 'in' && e.Value() ? String(e.Value()).split(',') : []);
+			var prmField = {
 				fieldId: e.Id,
 				hasForeignKey: e.ForeignKey,
 				fieldType: e.ParameterDataTypeString,
@@ -6838,18 +6917,21 @@ var reportViewModel = function (options) {
 				dateFormat: ko.observable(),
 				fieldFormat: ko.observable(),
 				uiId: generateUniqueId(),
-			}
-			e.Field.fieldFilter = e.operators;
-			e.Field.selectedFilterName = e.DisplayName;
-			e.Field.forced = false;
+				isProcParameter: true
+			};
+			prmField.fieldFilter = e.operators;
+			prmField.selectedFilterName = e.DisplayName;
+			prmField.forced = false;
 			e.filterOnFly = ko.observable(match ? match.FilterOnFly === true : false);
-			e.Field.filterOnFly = e.filterOnFly;
+			prmField.filterOnFly = e.filterOnFly;
+			e.Field = ko.observable(prmField);
 			e.Apply = ko.observable(true);
 			e.LookupList = ko.observableArray([]);
 			if (e.Value()) {
-				e.LookupList.push({ id: e.Value(), text: e.Value() });
+				_.forEach(e.ValueIn().length ? e.ValueIn() : [e.Value()], function (v) { e.LookupList.push({ id: v, text: v }); });
 			}
-			if (e.ForeignKey) {
+			if (!e.openFlyEditor) drFlyPill(e, self);
+			if (e.ForeignKey && !self.isPrintPage()) {
 				ajaxcall({
 					url: options.apiUrl,
 					data: {
@@ -6866,7 +6948,16 @@ var reportViewModel = function (options) {
 					}).done(function (list) {
 						if (list.d) { list = list.d; }
 						if (list.result) { list = list.result; }
-						e.LookupList(list);
+						var saved = e.Value(), savedIn = e.ValueIn().slice();
+						var chosen = savedIn.length ? savedIn : saved ? [saved] : [];
+						var missing = _.reject(chosen, function (v) { return _.some(list, function (x) { return String(x.id) === String(v); }); });
+						e.LookupList(list.concat(_.map(missing, function (v) { return { id: v, text: v }; })));
+						if (saved && !e.Value()) e.Value(saved);
+						if (savedIn.length) {
+							e.ValueIn(_.map(savedIn, function (v) {
+								return _.find(e.LookupList(), function (x) { return String(x.id) === String(v); }).id;
+							}));
+						}
 					});
 				});
 			}
@@ -7707,6 +7798,7 @@ var reportViewModel = function (options) {
 
 	self.matrixRefresh = function () {
 		self.matrixSort(null);
+		if (self.isModalOpen() && !self.activeDesign()) return;
 		if (!(self.ReportMode() == 'execute' || self.ReportMode() == 'dashboard' || self.ReportMode() == 'linked' || self.activeDesign())) return;
 		var keepSave = self.SaveReport();
 		self.SaveReport(false);
@@ -8573,7 +8665,7 @@ var reportViewModel = function (options) {
 					};
 				}),
 				chartOptions: self.chartOptions(),
-				reportHtml: self.ReportType() == 'Html' ? encodeURIComponent(self.getReportHtml()) : '',
+				reportHtml: encodeURIComponent(self.getReportHtml()),
 				queryPrompt: self.queryPrompt,
 				cardView: self.cardView(),
 				dontGroupCustom: self.dontGroupCustom(),
@@ -8697,7 +8789,7 @@ var reportViewModel = function (options) {
 					UseDefault: flyNotApplied ? true : x.Operator() == 'is default',
 					ParameterId: x.Id,
 					ParameterName: x.ParameterName,
-					Value: flyNotApplied ? x.ParameterValue : (x.Operator() == 'in' ? (Array.isArray(x.ValueIn) ? x.ValueIn : [x.Value()]).join(",") : x.Value()),
+					Value: flyNotApplied ? x.ParameterValue : (x.Operator() == 'in' ? (ko.unwrap(x.ValueIn) && ko.unwrap(x.ValueIn).length ? ko.unwrap(x.ValueIn) : [x.Value()]).join(",") : x.Value()),
 					Operator: flyNotApplied ? 'is default' : x.Operator(),
 					FilterOnFly: x.filterOnFly ? x.filterOnFly() === true : false
 				}
@@ -8904,7 +8996,7 @@ var reportViewModel = function (options) {
 				var listReloaded = false;
 				var _result = null;
 				var isAutoRun = (self.activeDesign() && skipValidation) || dashboardRun;
-				var _saveReport = self.canSaveCurrentReport() && !isComparison && previewOnly !== true && (saveOnly || !isAutoRun) ? (saveOnly || self.SaveReport()) : false;
+				var _saveReport = self.canSaveCurrentReport() && !isComparison && previewOnly !== true && (saveOnly || (!isAutoRun && !skipValidation)) ? (saveOnly || self.SaveReport()) : false;
 				var seriesCount = self.AdditionalSeries().length;
 				self.allSqlQueries('');
 				var promises = [];
@@ -8991,6 +9083,7 @@ var reportViewModel = function (options) {
 							}
 						}));
 					})(i);
+					if (importJson) self.importRequest = promises[0];
 					i++;
 				}
 				while (i < seriesCount + 1);
@@ -9061,7 +9154,10 @@ var reportViewModel = function (options) {
 							self.currentSql(_result.sql);
 							self.currentConnectKey(_result.connectKey);
 							var useAltPdf = ko.unwrap(self.appSettings && self.appSettings.useAltPdf);
-							switch (self.ReportMode()) {
+							var exportMode = self.ReportMode();
+							self.ReportMode('start');
+							self.countForExport(_result.sql, _result.connectKey).always(function () {
+							switch (exportMode) {
 								case 'export-pdf':
 								case 'export-pdfalt':
 									if (useAltPdf) self.downloadPdfAlt(); else self.downloadPdf(); break;
@@ -9076,8 +9172,7 @@ var reportViewModel = function (options) {
 								case 'export-json':
 									self.downloadReportJson(); break;
 							}
-
-							self.ReportMode('start');
+							});
 							return;
 						}
 						if (!self.activeDesign() && !listReloaded) {
@@ -9181,6 +9276,7 @@ var reportViewModel = function (options) {
 				if (self.useStoredProc()) {
 					col = _.find(self.SelectedFields(), function (x) { return matchColumnName(x.procColumnName, e.ColumnName); });
 					e.hideStoredProcColumn = (col ? col.disabled() : false);
+					if (col) col.hideStoredProcColumn = e.hideStoredProcColumn;
 				}
 				else if (e.FormatType == 'Json') {
 					col = _.find(self.SelectedFields(), function (x) { return matchColumnName(x.jsonColumnName, e.ColumnName); });
@@ -9316,6 +9412,7 @@ var reportViewModel = function (options) {
 
 		function getDateRange(compareTo, n) {
 			var start, end;
+			n = parseInt(n, 10) || 0; // saved as text
 			var today = new Date();
 			today.setHours(0, 0, 0, 0);
 			var dayOfWeek = today.getDay(); // Day of week (0-6, Sunday is 0)
@@ -9494,7 +9591,7 @@ var reportViewModel = function (options) {
 				footer = parts.length > 1 ? parts[1] : "";
 
 				var outerGroupHandled = false;
-				if (outerGroupLevel != null && outerGroupPlaceholderKeys.length > 0
+				if (outerGroupLevel != null && outerGroupPlaceholderKeys.length > 0 && !outerGroupInTableRow
 					&& body.indexOf('html-report-table-grouped') < 0 && body.indexOf('html-report-table-transposed') < 0) {
 					var ogTpl = splitOuterGroupTemplate(body, outerGroupPlaceholderKeys);
 					var startsGroup = outerGroupLevel < ogTpl.sections.length;
@@ -9644,7 +9741,10 @@ var reportViewModel = function (options) {
 						})(linkItem, r.Value);
 					}
 					else {
-						link = linkItem.LinkToUrl + (linkItem.SendAsQueryParameter ? ('?' + linkItem.QueryParameterName + '=' + (r.LabelValue ? r.LabelValue.replace(/['"]+/g, '') : '')) : '');
+						var val = r.LabelValue ? r.LabelValue.replace(/['"]+/g, '') : '';
+						link = /\{value\}/i.test(linkItem.LinkToUrl || '')
+							? linkItem.LinkToUrl.replace(/\{value\}/gi, encodeURIComponent(val))
+							: linkItem.LinkToUrl + (linkItem.SendAsQueryParameter ? '?' + linkItem.QueryParameterName + '=' + val : '');
 					}
 					r.LinkTo = /^(javascript|data|vbscript):/i.test((link || '').replace(/[\u0000-\u0020]+/g, '')) ? '#' : link;
 
@@ -9689,6 +9789,10 @@ var reportViewModel = function (options) {
 							}
 						};
 						subreportsRan.push(placeholder);
+						var showSubReportError = function (vm) {
+							vm.ReportResult().Exception('The report could not be loaded.');
+							vm.ReportResult().HasError(true);
+						};
 						// run sub report
 						ajaxcall({
 							url: options.runLinkReportUrl,
@@ -9714,6 +9818,7 @@ var reportViewModel = function (options) {
 								runReportApiUrl: options.runReportApiUrl,
 								apiUrl: options.apiUrl,
 								reportMode: "subreport",
+								printPage: self.isPrintPage(),
 								reportSql: linkedReport.ReportSql,
 								reportId: linkItem.LinkedToReportId,
 								reportConnect: linkedReport.ConnectKey,
@@ -9738,7 +9843,7 @@ var reportViewModel = function (options) {
 							report._inlineReportId = linkItem.LinkedToReportId;
 							report._inlineRowIndex = rowIndex;
 
-							report.LoadReport(linkItem.LinkedToReportId, true, '', true, false);
+							report.LoadReport(linkItem.LinkedToReportId, true, '', true, false).fail(function () { showSubReportError(report); });
 
 						// Replace placeholder with actual report VM
 						var placeholderIdx = subreportsRan.indexOf(placeholder);
@@ -9747,7 +9852,7 @@ var reportViewModel = function (options) {
 						} else {
 							subreportsRan.push(report);
 						}
-						});
+						}).fail(function () { showSubReportError(placeholder); });
 					}
 				}
 
@@ -10054,7 +10159,27 @@ var reportViewModel = function (options) {
 
 			return renderedHtml;
 		}
+		if (self.useStoredProc()) {
+			var procOrder = _.sortBy(_.map(result.ReportData.Columns, function (c, i) {
+				var p = _.findIndex(self.SelectedFields(), function (x) { return matchColumnName(x.procColumnName, c.ColumnName); });
+				return { i: i, p: p < 0 ? Infinity : p };
+			}), 'p');
+			var procReorder = function (arr) { return _.map(procOrder, function (o) { return arr[o.i]; }); };
+			result.ReportData.Columns = procReorder(result.ReportData.Columns);
+			_.forEach(result.ReportData.Rows, function (r) { r.Items = procReorder(r.Items); });
+		}
 		self.ReportColumns(result.ReportData.Columns);
+		var altPivotIdx = _.findIndex(self.SelectedFields(), function (f) { return f.selectedAggregate() == 'Pivot'; });
+		if (altPivotIdx >= 0 && self.appSettings.useAltPivot && !self.IncludeColumnTotal()) {
+			var altValueFields = self.SelectedFields().slice(altPivotIdx + 1);
+			var keepCols = _.map(result.ReportData.Columns, function (c, i) {
+				return i == 0 || !_.some(altValueFields, function (f) { return f.fieldName == c.ColumnName || ko.unwrap(f.fieldLabel) == c.ColumnName; });
+			});
+			var keepCol = function (x, i) { return keepCols[i]; };
+			result.ReportData.Columns = _.filter(result.ReportData.Columns, keepCol);
+			_.forEach(result.ReportData.Rows, function (r) { r.Items = _.filter(r.Items, keepCol); });
+		}
+
 		processCols(result.ReportData.Columns);
 		if (self.useStoredProc()) {
 			result.ReportData.Columns = _.filter(result.ReportData.Columns, function (x) { return x.hideStoredProcColumn == false; });
@@ -10171,6 +10296,12 @@ var reportViewModel = function (options) {
 					outerGroupPlaceholderKeys.push((_tbl + ' > ' + col.fieldName).trim());
 				}
 			});
+		}
+
+		var outerGroupInTableRow = false;
+		if (outerGroupPlaceholderKeys.length > 0) {
+			var _ogRow = decodeHtmlEntities(self.reportHtml()).match(/html-report-table-standard[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/i);
+			outerGroupInTableRow = !!_ogRow && outerGroupPlaceholderKeys.some(function (k) { return _ogRow[1].indexOf('{{' + k + '}}') >= 0; });
 		}
 		var htmlHeader = "", htmlFooter = "";
 		if (self.ReportType() == 'Html') {
@@ -10311,7 +10442,7 @@ var reportViewModel = function (options) {
 			};
 
 			e.exportExcel = function () {
-				self.downloadExport("DownloadExcel", {
+				self.sendExport("DownloadExcel", {
 					adminMode: self.adminMode(),
 					reportSql: e.sql,
 					connectKey: self.currentConnectKey(),
@@ -10371,7 +10502,7 @@ var reportViewModel = function (options) {
 
 		if (result.ReportData.Rows.length > 0 && self.ReportType() == 'Html') {
 			let first = result.ReportData.Rows[0];
-			if (first.renderedHtml && first.renderedHtml.indexOf("html-report-table-standard") >= 0 && self.OuterGroupColumns().length === 0) {
+			if (first.renderedHtml && first.renderedHtml.indexOf("html-report-table-standard") >= 0 && (self.OuterGroupColumns().length === 0 || outerGroupInTableRow)) {
 				let match = first.renderedHtml.match(/(<table[\s\S]*?<thead[\s\S]*?<\/thead>\s*<tbody>)([\s\S]*?)(<\/tbody>\s*<\/table>)/i);
 				if (match) {
 					const tableHeader = match[1];
@@ -10513,10 +10644,13 @@ var reportViewModel = function (options) {
 			return root;
 		}
 
-		function generateHeaderRows(node, level, rows, columns, path = [], groupIndex = -1) {
-			if (!rows[level]) rows[level] = [];
+		function treeDepth(node) {
+			return _.max([0].concat(_.map(node.children, function (c) { return 1 + treeDepth(c); })));
+		}
 
+		function generateHeaderRows(node, level, rows, columns, depth, groupIndex = -1) {
 			let keys = Object.keys(node.children);
+			if (keys.length && !rows[level]) rows[level] = [];
 
 			keys.forEach((fullKey, idx) => {
 				let child = node.children[fullKey];
@@ -10530,11 +10664,11 @@ var reportViewModel = function (options) {
 				rows[level].push({
 					label: lbl,
 					colspan: child.colspan,
-					rowspan: Object.keys(child.children).length ? 1 : (rows.length - level),
+					rowspan: Object.keys(child.children).length ? 1 : (depth - level),
 					group: nextGroup
 				});
 
-				generateHeaderRows(child, level + 1, rows, columns, parts, nextGroup);
+				generateHeaderRows(child, level + 1, rows, columns, depth, nextGroup);
 			});
 		}
 
@@ -10557,7 +10691,7 @@ var reportViewModel = function (options) {
 			computeSpan(tree);
 
 			let headerRows = [];
-			generateHeaderRows(tree, 0, headerRows, pivotColumns);
+			generateHeaderRows(tree, 0, headerRows, pivotColumns, treeDepth(tree));
 
 			let html = '';
 			html += '<tr>';
@@ -10812,8 +10946,12 @@ var reportViewModel = function (options) {
 	}
 	self.ChartDrillDownData = ko.observable();
 
+	self._queryRun = 0;
 	self.ExecuteReportQuery = function (reportSql, connectKey, reportSeries, isPageSizeClick=false, previewOnly=false) {
 		if (!reportSql || !connectKey) return;
+		self._queryRun++;
+		self.currentSql(reportSql);
+		self.currentConnectKey(connectKey);
 		if (self.isMatrix()) return self.ExecuteMatrixQuery(reportSql, connectKey);
 		self.ChartData('');
 		var _prevReportData = self.ReportResult().ReportData();
@@ -10851,6 +10989,7 @@ var reportViewModel = function (options) {
 			}
 			self.pager.pageSize(_defaultSize);
 		}
+		var queryRun = ++self._queryRun;
 		return ajaxcall({
 			url: options.execReportUrl,
 			type: "POST",
@@ -10874,12 +11013,48 @@ var reportViewModel = function (options) {
 			noBlocking: self.ReportMode() == 'dashboard' || self.activeDesign() || self.ReportMode() == 'subreport'
 		}).done(function (result) {
 			self.activeDesignRunning = false;
+			if (queryRun !== self._queryRun) return;
 			if (result.d) { result = result.d; }
 			if (result.result) { result = result.result; }
 			self._suppressReportChanged = true;
 			self.processReportResult(result, reportSql, connectKey, reportSeries, previewOnly);
 			// Keep suppressed briefly while DOM settles after render
 			setTimeout(function () { self._suppressReportChanged = false; }, 300);
+		}).fail(function () {
+			if (self.ReportMode() != 'subreport') return;
+			self.ReportResult().Exception('The report could not be run.');
+			self.ReportResult().HasError(true);
+		});
+	};
+
+	self.countForExport = function (reportSql, connectKey) {
+		var limit = parseInt(self.appSettings && self.appSettings.exportRowLimit) || 0;
+		if (limit <= 0 || !reportSql || !connectKey) return $.Deferred().resolve().promise();
+		var pivotData = self.preparePivotData();
+		return ajaxcall({
+			url: options.execReportUrl,
+			type: "POST",
+			data: JSON.stringify({
+				reportSql: reportSql,
+				connectKey: connectKey,
+				reportType: self.ReportType(),
+				pageNumber: 1,
+				pageSize: 1,
+				sortBy: '',
+				desc: false,
+				reportSeries: '',
+				pivotColumn: pivotData.pivotColumn,
+				pivotFunction: pivotData.pivotFunction,
+				reportData: pivotData.pivotColumn ? JSON.stringify(self.BuildReportData()) : '',
+				SubTotalMode: false,
+				includeColumnTotal: false,
+				useAltPivot: self.appSettings.useAltPivot,
+				adminMode: self.adminMode()
+			})
+		}).done(function (result) {
+			if (result.d) { result = result.d; }
+			if (result.result) { result = result.result; }
+			if (result && result.Pager) self.pager.totalRecords(result.Pager.TotalRecords || 0);
 		});
 	};
 
@@ -11016,8 +11191,8 @@ var reportViewModel = function (options) {
 		const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
 			attribution: '&copy; OpenStreetMap contributors'
 		});
-		const grayLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-			attribution: '&copy; OpenStreetMap, &copy; CartoDB'
+		const grayLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+			attribution: 'Tiles &copy; Esri', maxNativeZoom: 16
 		});
 		const satelliteLayer = L.tileLayer(
 			'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -11837,6 +12012,21 @@ var reportViewModel = function (options) {
 			rows: []
 		};
 
+		var pivotIdx = _.findIndex(self.SelectedFields(), function (f) { return f.selectedAggregate() == 'Pivot'; });
+		if (pivotIdx >= 0 && self.appSettings.useAltPivot) {
+			var valueFields = self.SelectedFields().slice(pivotIdx + 1);
+			_.forEach(reportData.Columns, function (c, i) {
+				if (i > 0 && _.some(valueFields, function (f) { return f.fieldName == c.ColumnName || ko.unwrap(f.fieldLabel) == c.ColumnName; })) {
+					c.groupInGraph = ko.observable(true);
+				}
+			});
+		}
+
+		function chartColumnName(col) {
+			var label = col.fieldLabel();
+			return label ? col.ColumnName.slice(0, col.ColumnName.lastIndexOf('|') + 1) + label : col.ColumnName;
+		}
+
 		var subGroups = [];
 		var valColumns = [];
 		var series = {};
@@ -11853,8 +12043,8 @@ var reportViewModel = function (options) {
 					name: e.fieldLabel() || e.ColumnName
 				});
 			} else if (e.IsNumeric && !e.groupInGraph()) {
-				valColumns.push({ index: i, column: e.fieldLabel() || e.ColumnName });
-				if (e.seriesType() != self.comboChartType()) series[i - 1] = { type: e.seriesType() };
+				valColumns.push({ index: valColumns.length + 1, column: chartColumnName(e) }); // position in the chart row, which skips columns not plotted
+				if (e.seriesType() != self.comboChartType()) series[valColumns.length - 1] = { type: e.seriesType() };
 			} else if (!e.groupInGraph() && self.ReportType() == 'Treemap') {
 				data.columns.push({
 					type: e.IsNumeric ? 'number' : 'category',
@@ -11878,7 +12068,7 @@ var reportViewModel = function (options) {
 				if (i > 0 && e.IsNumeric && !e.groupInGraph()) {
 					data.columns.push({
 						type: 'number',
-						name: e.fieldLabel() || e.ColumnName
+						name: chartColumnName(e)
 					});
 				}
 			});
@@ -12443,7 +12633,7 @@ var reportViewModel = function (options) {
 				if (parentName) {
 					childNames[itemName] = parentName;
 					if (!nodeMap[parentName]) {
-						nodeMap[parentName] = { name: parentName, value: 0, children: [] };
+						nodeMap[parentName] = { name: parentName, value: null, children: [] };
 					}
 					parentNames[parentName] = true;
 				}
@@ -12552,7 +12742,7 @@ var reportViewModel = function (options) {
 			var indicatorCols = [];
 			_.forEach(reportData.Columns, function (col, i) {
 				if (i > 0 && col.IsNumeric && !col.groupInGraph()) {
-					indicatorCols.push({ index: i, name: col.fieldLabel() || col.ColumnName });
+					indicatorCols.push({ index: i, name: chartColumnName(col) });
 				}
 			});
 
@@ -12797,7 +12987,7 @@ var reportViewModel = function (options) {
 			window.chartImageUrl = img;
 		});
 
-		var noAxisChart = ['Treemap', 'Radar', 'Polar', 'Gauge', 'Funnel'].indexOf(self.ReportType()) >= 0;
+		var noAxisChart = ['Pie', 'Treemap', 'Radar', 'Polar', 'Gauge', 'Funnel'].indexOf(self.ReportType()) >= 0;
 		if (['Treemap', 'Radar', 'Polar', 'Gauge'].indexOf(self.ReportType()) < 0) {
 			chart.off('click');
 			chart.on('click', function (params) {
@@ -12978,6 +13168,7 @@ var reportViewModel = function (options) {
 				}
 				f.FolderPath = names.join(' › ');
 			});
+			folders.sort(function (a, b) { return a.FolderPath.localeCompare(b.FolderPath); });
 			self.rootFolders(rootFolders);   
 			self.SelectedFolder(null);
 			if (folderId) {
@@ -12987,6 +13178,7 @@ var reportViewModel = function (options) {
 				}
 			}
 			self.allFolders = folders;
+			if (self.foldersShown) self.showFolders(self.SavedReports());
 		});
 	};
 
@@ -13404,7 +13596,7 @@ var reportViewModel = function (options) {
 		self.showPriorInKpi(reportSettings.showPriorInKpi);
 		self.PivotColumns(reportSettings.PivotColumns || null);
 		self.PivotColumnsWidth(reportSettings.PivotColumnsWidth || null);
-		self.reportHtml(decodeURIComponent(reportSettings.reportHtml));
+		self.reportHtml(decodeURIComponent(reportSettings.reportHtml || ''));
 		var savedReportHeaderId = (report.HideReportHeader || reportSettings.ReportHeaderId === -1)
 			? -1 : (reportSettings.ReportHeaderId || 0);
 		self.ReportHeaderId(savedReportHeaderId);
@@ -13422,6 +13614,15 @@ var reportViewModel = function (options) {
 			sr.hideTitle = ko.observable(sr.hideTitle || false);
 			sr.hidePager = ko.observable(sr.hidePager || false);
 			return sr;
+		});
+		var linkedFields = self.linkedReportFields();
+		var isLinked = function (sr, l) { return l.reportId == sr.reportId && (l.fieldId || 0) == (sr.fieldId || 0); };
+		_.forEach(loadedSubReports, function (sr) {
+			if (_.some(linkedFields, function (l) { return isLinked(sr, l); })) return;
+			var free = _.filter(linkedFields, function (l) {
+				return l.reportId == sr.reportId && !_.some(loadedSubReports, function (x) { return isLinked(x, l); });
+			});
+			if (free.length == 1) sr.fieldId = free[0].fieldId;
 		});
 		self.subReports(loadedSubReports);
 		self.customJoins(reportSettings.customJoins || []);
@@ -13455,7 +13656,7 @@ var reportViewModel = function (options) {
 					if (onFly) filterFieldsOnFly.push({ fieldId: e.FieldId });
 
 					if (group == null) group = self.FilterGroups()[0];
-					group.AddFilter(e, onFly, self.ReportMode() === 'print');
+					group.AddFilter(e, onFly, self.isPrintPage());
 				}
 
 				addSavedFilters(e.Filters, group);
@@ -13472,7 +13673,7 @@ var reportViewModel = function (options) {
 						e.FieldId = e.Field.fieldId;
 						e.Value1 = e.Value;
 						filterFieldsOnFly.push(match[0]);
-						self.FilterGroups()[0].AddFilter(e, true, self.ReportMode()==='print');
+						self.FilterGroups()[0].AddFilter(e, true, self.isPrintPage());
 					}
 				});
 			}
@@ -13613,6 +13814,10 @@ var reportViewModel = function (options) {
 
 	// reportFilters: load the report's own filters, not the user's saved ones (for editing)
 	self.LoadReport = function (reportId, filterOnFly, reportSeries, dontBlock, buildSql, reportFilters) {
+		if (reportId != self.ReportID()) {
+			self.currentSql('');
+			self._queryRun++;
+		}
 		self.SelectedTable(null);
 		self.isFormulaField(false);
 		self.isFunctionField(false);
@@ -13669,6 +13874,40 @@ var reportViewModel = function (options) {
 				return self.PopulateReport(report, filterOnFly, reportSeries);
 			}
 		});
+	};
+	
+	self.showFolders = function (reports) {
+		self.foldersShown = true;
+		var onlyRootFolders = function (folders) {
+			var map = {};
+			_.each(folders, function (f) { map[f.Id] = f; });
+			return _.filter(folders, function (f) { return !(f.ParentFolderId && map[f.ParentFolderId]); });
+		};
+		var foldersToDisplay = self.allFolders;
+		if (!self.adminMode()) {
+			if (!self.appSettings.showEmptyFolders) {
+				var foldersInUse = _.uniqBy(reports, 'folderId').map(function (r) { return r.folderId });
+				foldersToDisplay = _.filter(foldersToDisplay, function (folder) { return foldersInUse.includes(folder.Id) || folder.Id == 0 });
+			}
+
+			if (self.appSettings.noDefaultFolder) {
+				foldersToDisplay = _.filter(foldersToDisplay, function (folder) { return folder.Id != 0 });
+			}
+			self.rootFolders(onlyRootFolders(foldersToDisplay));
+			self.Folders(foldersToDisplay);
+		} else {
+			self.rootFolders(onlyRootFolders(self.allFolders));
+			self.Folders(self.allFolders);
+		}
+		if (self.onlyFavorites()) {
+			var favoriteFolderIds = _.uniq(
+				_.map(reports, function (r) { return r.folderId; })
+			);
+			foldersToDisplay = _.filter(foldersToDisplay, function (folder) {
+				return favoriteFolderIds.includes(folder.Id) || folder.Id == 0;
+			});
+			self.rootFolders(onlyRootFolders(foldersToDisplay));
+		}
 	};
 
 	// Load saved reports
@@ -13838,36 +14077,7 @@ var reportViewModel = function (options) {
 					options.reportWizard.modal('show');
 				}
 			});
-			var onlyRootFolders = function (folders) {
-				var map = {};
-				_.each(folders, function (f) { map[f.Id] = f; });
-				return _.filter(folders, function (f) { return !(f.ParentFolderId && map[f.ParentFolderId]); });
-			};
-			var foldersToDisplay = self.allFolders;
-			if (!self.adminMode()) {
-				if (!self.appSettings.showEmptyFolders) {
-					var foldersInUse = _.uniqBy(reports, 'folderId').map(function (r) { return r.folderId });
-					foldersToDisplay = _.filter(foldersToDisplay, function (folder) { return foldersInUse.includes(folder.Id) || folder.Id == 0 });
-				}
-
-				if (self.appSettings.noDefaultFolder) {
-					foldersToDisplay = _.filter(foldersToDisplay, function (folder) { return folder.Id != 0 });
-				}
-				self.rootFolders(onlyRootFolders(foldersToDisplay));
-				self.Folders(foldersToDisplay);
-			} else {
-				self.rootFolders(onlyRootFolders(self.allFolders));
-				self.Folders(self.allFolders);
-			}
-			if (self.onlyFavorites()) {
-				var favoriteFolderIds = _.uniq(
-					_.map(reports, function (r) { return r.folderId; })
-				);
-				foldersToDisplay = _.filter(foldersToDisplay, function (folder) {
-					return favoriteFolderIds.includes(folder.Id) || folder.Id == 0;
-				});
-				self.rootFolders(onlyRootFolders(foldersToDisplay));
-			}
+			self.showFolders(reports);
 			self.SavedReports(reports);
 			if (self.searchReports()) {
 				_.forEach(self.reportsInSearch(), (searchItem, index) => {
@@ -14345,6 +14555,8 @@ var reportViewModel = function (options) {
 			self.appSettings.showEmptyFolders = x.showEmptyFolders;
 			self.appSettings.useAltPdf(x.useAltPdf);
 			self.appSettings.altPdfRowLimit = x.altPdfRowLimit;
+			self.appSettings.exportRowLimit = parseInt(x.exportRowLimit) || 0;
+			self.appSettings.exportRowLimitMode = x.exportRowLimitMode === 'block' ? 'block' : 'warn';
 			self.appSettings.useAltPivot = x.useAltPivot === true;
 			self.appSettings.dontXmlExport = x.dontXmlExport;
 			self.appSettings.dontWordExport = x.dontWordExport;
@@ -14428,8 +14640,84 @@ var reportViewModel = function (options) {
 		});
 	}
 
-	self.downloadExport = function (url, data, ext,reportName) {
-		
+	self.downloadExport = function (url, data, ext, reportName) {
+		var limit = parseInt(self.appSettings && self.appSettings.exportRowLimit) || 0;
+		var total = self.pager.totalRecords() || 0;
+		if (limit > 0 && total > limit && !self.isPrintPage()) {
+			self.isExporting = false;
+			self.showExportLimitDialog(total, limit, ext, function () { self.sendExport(url, data, ext, reportName); });
+			return;
+		}
+		self.sendExport(url, data, ext, reportName);
+	}
+
+	self.canScheduleFromExport = function () {
+		return self.ReportID() > 0 && !ko.unwrap(self.appSettings.showScheduling) && $('#report-schedule').length > 0;
+	}
+
+	self.scheduleExportOnce = function (ext) {
+		var sb = self.scheduleBuilder;
+		sb.clear();
+		sb.hasSchedule(true);
+		sb.scheduleId(0);
+		sb.filters(self.getCurrentScheduleFilters());
+		presetScheduleOnce(sb, ext);
+
+		var dialog = bootbox.dialog({
+			title: '<i class="fa fa-hourglass me-2"></i> Schedule Report',
+			size: 'large',
+			animate: false,
+			centerVertical: true,
+			className: 'dr-export-dialog',
+			message: '<h6 class="mb-3"></h6><div class="dr-export-schedule"></div>',
+			buttons: {
+				cancel: { label: 'Cancel', className: 'btn-secondary' },
+				save: {
+					label: 'Save Schedule', className: 'btn-primary', callback: function () {
+						var scheduleData = sb.toJs();
+						if (!scheduleData) { toastr.error('Turn on "Set Schedule to send by Email" to save'); return false; }
+						if (!self.isScheduleFormValid(dialog, scheduleData)) return false;
+						ajaxcall({
+							url: options.apiUrl.replace('CallReportApi', 'CallPostReportApi'),
+							type: 'POST',
+							data: JSON.stringify({
+								method: "/ReportApi/SaveReportSchedule",
+								model: JSON.stringify({
+									adminMode: self.adminMode(),
+									reportId: self.ReportID(),
+									scheduleData: JSON.stringify(self.cleanScheduleForSave(scheduleData))
+								})
+							})
+						}).done(function () {
+							toastr.success('Scheduled. The report will be emailed when it runs.');
+							dialog.modal('hide');
+						}).fail(function () { toastr.error('Failed to save schedule'); });
+						return false;
+					}
+				}
+			}
+		});
+		dialog.find('h6').first().text(self.ReportName());
+		dialog.find('.dr-export-schedule').attr('data-bind', "template: { name: 'report-schedule', data: $data }");
+		var body = dialog.find('.bootbox-body')[0];
+		ko.applyBindings(self, body);
+		dialog.on('hide.bs.modal', function () { ko.cleanNode(body); });
+	}
+
+	self.showExportLimitDialog = function (total, limit, ext, exportAnyway) {
+		var block = self.appSettings.exportRowLimitMode === 'block';
+		var canSchedule = self.canScheduleFromExport();
+		var message = '<p>This report has <b>' + total.toLocaleString() + '</b> rows, which is over the export limit of <b>' + limit.toLocaleString() + '</b>.</p>'
+			+ '<p>Large exports can slow down the database for everyone, so please schedule this report to run once and it will be emailed to you.</p>'
+			+ (canSchedule ? '' : '<p class="text-muted small mb-0">' + (self.ReportID() > 0 ? 'Scheduling is turned off in Setup, so this report cannot be scheduled.' : 'Save the report first so it can be scheduled.') + '</p>');
+		var buttons = {};
+		if (!block) buttons.anyway = { label: 'Export Anyway', className: 'btn-outline-secondary', callback: function () { exportAnyway(); } };
+		buttons.cancel = { label: canSchedule ? 'Cancel' : 'OK', className: canSchedule ? 'btn-secondary' : 'btn-primary' };
+		if (canSchedule) buttons.schedule = { label: '<i class="fa fa-clock-o"></i> Schedule Once', className: 'btn-primary', callback: function () { self.scheduleExportOnce(ext); } };
+		bootbox.dialog({ title: 'Large Export', message: message, buttons: buttons, animate: false, centerVertical: true, className: 'dr-export-dialog' });
+	}
+
+	self.sendExport = function (url, data, ext, reportName) {
 		ajaxcall({
 			type: 'POST',
 			url: (options.runExportUrl || '/DotNetReport/') + url,
@@ -15319,6 +15607,8 @@ var dashboardViewModel = function (options) {
 		noDefaultFolder: false,
 		showEmptyFolders: false,
 		useAltPdf: false,
+		exportRowLimit: 0,
+		exportRowLimitMode: 'warn',
 		useAltPivot: false,
 		dontXmlExport: false,
 		dontWordExport: false,
@@ -15368,6 +15658,8 @@ var dashboardViewModel = function (options) {
 			self.appSettings.noDefaultFolder = x.noDefaultFolder;
 			self.appSettings.showEmptyFolders = x.showEmptyFolders;
 			self.appSettings.useAltPdf = x.useAltPdf;
+			self.appSettings.exportRowLimit = parseInt(x.exportRowLimit) || 0;
+			self.appSettings.exportRowLimitMode = x.exportRowLimitMode === 'block' ? 'block' : 'warn';
 			self.appSettings.useAltPivot = x.useAltPivot;
 			self.appSettings.dontXmlExport = x.dontXmlExport;
 			self.appSettings.dontWordExport = x.dontWordExport;
@@ -15798,7 +16090,8 @@ var dashboardViewModel = function (options) {
 		}
 	};
 
-	self.openDashboardScheduleModal = function () {
+	self.openDashboardScheduleModal = function (onceExt) {
+		var presetOnce = typeof onceExt === 'string' ? onceExt : '';
 		var dashId = self.dashboard.Id();
 		var dashName = self.dashboard.Name();
 		self.scheduleDashboardModal.dashboardId(dashId);
@@ -15820,10 +16113,13 @@ var dashboardViewModel = function (options) {
 			if (result && result.result) { result = result.result; }
 
 			// Load the schedule data into the scheduleBuilder, or reset if none exists
-			self.dashboard.scheduleBuilder.fromJs(result && result.SelectedOption ? result : null);
+			var existing = result && result.SelectedOption ? result : null;
+			self.dashboard.scheduleBuilder.fromJs(existing);
+			if (presetOnce && !existing) presetScheduleOnce(self.dashboard.scheduleBuilder, presetOnce);
 			$('#modal-schedule-dashboard').modal('show');
 		}).fail(function () {
 			self.dashboard.scheduleBuilder.fromJs(null);
+			if (presetOnce) presetScheduleOnce(self.dashboard.scheduleBuilder, presetOnce);
 			$('#modal-schedule-dashboard').modal('show');
 		});
 	};
@@ -16088,7 +16384,7 @@ var dashboardViewModel = function (options) {
 			if (self.folders.length === 0) {
 				promises.push(report.loadFolders().done(function (x) {
 					if (x.d) x = x.d;
-					self.folders = x;
+					self.folders = x.sort(function (a, b) { return (a.FolderPath || a.FolderName).localeCompare(b.FolderPath || b.FolderName); });
 				}));
 			}
 			return $.when.apply($, promises);
@@ -16936,6 +17232,21 @@ var dashboardViewModel = function (options) {
 		}
 		$('#exportAllPdfOptionsModal').modal('show');
 	}
+	self.checkExportAllLimit = function (ext, run) {
+		var limit = parseInt(self.appSettings && self.appSettings.exportRowLimit) || 0;
+		var total = _.reduce(self.reports(), function (sum, r) { return sum + ((r.pager && r.pager.totalRecords()) || 0); }, 0);
+		if (!(limit > 0 && total > limit)) { run(); return; }
+		var block = self.appSettings.exportRowLimitMode === 'block';
+		var canSchedule = !ko.unwrap(self.appSettings.showScheduling) && self.dashboard.Id() > 0;
+		var message = '<p>This dashboard has <b>' + total.toLocaleString() + '</b> rows across its reports, which is over the export limit of <b>' + limit.toLocaleString() + '</b>.</p>'
+			+ '<p>Large exports can slow down the database for everyone, so please schedule this dashboard to run once and it will be emailed to you.</p>'
+			+ (canSchedule ? '' : '<p class="text-muted small mb-0">Scheduling is turned off in Setup, so this dashboard cannot be scheduled.</p>');
+		var buttons = {};
+		if (!block) buttons.anyway = { label: 'Export Anyway', className: 'btn-outline-secondary', callback: function () { run(); } };
+		buttons.cancel = { label: canSchedule ? 'Cancel' : 'OK', className: canSchedule ? 'btn-secondary' : 'btn-primary' };
+		if (canSchedule) buttons.schedule = { label: '<i class="fa fa-clock-o"></i> Schedule Once', className: 'btn-primary', callback: function () { self.openDashboardScheduleModal(ext); } };
+		bootbox.dialog({ title: 'Large Export', message: message, buttons: buttons, animate: false, centerVertical: true, className: 'dr-export-dialog' });
+	}
 	self.ExportAllPdfReports = function (pageSize, pageOrientation) {
 		const reports = self.reports();
 		const allreports = [];
@@ -16965,11 +17276,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllPdf", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'pdf', dashboardName);
+		self.checkExportAllLimit('pdf', function () {
+			reports[0]?.sendExport("DownloadAllPdf", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'pdf', dashboardName);
+		});
 	}
 	self.ExportAllPdfAltReportsWithPageOption = function () {
 		if (self.dashboard.PdfPage) {
@@ -17013,11 +17326,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllPdfAlt", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'pdf', dashboardName);
+		self.checkExportAllLimit('pdf', function () {
+			reports[0]?.sendExport("DownloadAllPdfAlt", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'pdf', dashboardName);
+		});
 	}
 	self.ExportAllExpendedPdfAltReportsWithPageOption = function () {
 		if (self.dashboard.PdfPage) {
@@ -17062,10 +17377,12 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllPdfAlt", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName
-		}, 'pdf', dashboardName);
+		self.checkExportAllLimit('pdf', function () {
+			reports[0]?.sendExport("DownloadAllPdfAlt", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName
+			}, 'pdf', dashboardName);
+		});
 	}
 	self.ExportAllExcelReports = function () {
 		const reports = self.reports();
@@ -17090,11 +17407,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllExcel", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'xlsx', dashboardName);
+		self.checkExportAllLimit('xlsx', function () {
+			reports[0]?.sendExport("DownloadAllExcel", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'xlsx', dashboardName);
+		});
 	}
 	self.ExportAllExcelExpandedReports = function () {
 		const reports = self.reports();
@@ -17123,11 +17442,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllExcel", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'xlsx', dashboardName);
+		self.checkExportAllLimit('xlsx', function () {
+			reports[0]?.sendExport("DownloadAllExcel", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'xlsx', dashboardName);
+		});
 	}
 	self.canDrilldown = ko.computed(function () {
 		return _.find(self.reports(), function (x) { return x.canDrilldown() == true }) != null;
@@ -17168,11 +17489,13 @@ var dashboardViewModel = function (options) {
 			});
 		});
 		var dashboardName = self.currentDashboard() ? self.currentDashboard().name : 'CombinedReport';
-		reports[0]?.downloadExport("DownloadAllWord", {
-			reportdata: JSON.stringify(allreports),
-			dashboardName: dashboardName,
-			defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
-		}, 'docx', dashboardName);
+		self.checkExportAllLimit('docx', function () {
+			reports[0]?.sendExport("DownloadAllWord", {
+				reportdata: JSON.stringify(allreports),
+				dashboardName: dashboardName,
+				defaultDateFormat: (self.appSettings && self.appSettings.defaultDateFormat) || 'United States'
+			}, 'docx', dashboardName);
+		});
 	}
 
 	// copies the dashboard's filter values into the report's filters

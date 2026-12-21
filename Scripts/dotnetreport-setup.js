@@ -10,6 +10,7 @@ var manageViewModel = function (options) {
 	};
 
 	window.currentUserId = options.currentUserId;
+	self.apiServiceUrl = options.model.ApiUrl || '';
 	self.previewData = ko.observable();
 	self.activeTable = ko.observable();
 	self.DataConnections = ko.observableArray([]);
@@ -49,7 +50,7 @@ var manageViewModel = function (options) {
 			q.loaded = true;
 			return ajaxcall({
 				url: options.reportsApiUrl,
-				data: { method: options.getEmailQueriesUrl, model: JSON.stringify({ includeGlobal: true, queryType: 'EmailList' }) }
+				data: { method: options.getEmailQueriesUrl, model: JSON.stringify({ includeGlobal: true, queryType: 'EmailList', includeSql: true }) }
 			}).done(function (x) {
 				if (x.d) x = x.d;
 				if (x.result) x = x.result;
@@ -2768,6 +2769,7 @@ var manageViewModel = function (options) {
 					function handleOverwriteConfirmation(reportName, callback) {
 						bootbox.dialog({
 							title: "Confirm Action",
+							onEscape: function () { callback('cancel'); },
 							message: `A report with the name "${reportName}" already exists. What would you like to do?`,
 							buttons: {
 								cancel: {
@@ -2836,9 +2838,7 @@ var manageViewModel = function (options) {
 					});
 
 					$.when.apply($, folderPromises).done(function () {
-						const allPromises = [];
-
-						reports.forEach(function (report) {
+						importReportsInOrder(reports, function (report) {
 							const folderName = report.folder || "Imported Reports";
 							const matchFolder = _.find(self.reportsAndFolders(), f => f.folder === folderName);
 							if (!matchFolder) return;
@@ -2872,22 +2872,22 @@ var manageViewModel = function (options) {
 									}
 								}
 
-								return reportview.RunReport(true, true, false, report.data);
+								reportview.RunReport(true, true, false, report.data);
+								return $.when(reportview.importRequest).then(function () {
+									return { reportId: reportview.ReportID(), reportName: report.data.ReportName, folderName: folderName };
+								});
 							};
 
 							if (existingReport) {
 								const def = $.Deferred();
 								handleOverwriteConfirmation(reportName, function (action) {
-									if (action === 'cancel') def.resolve();
-									else importReport(action).done(() => def.resolve());
+									if (action === 'cancel') def.resolve({ reportId: existingReport.reportId, reportName: existingReport.reportName, folderName: folderName });
+									else importReport(action).then(def.resolve, def.reject);
 								});
-								allPromises.push(def.promise());
-							} else {
-								allPromises.push(importReport());
+								return def.promise();
 							}
-						});
-
-						$.when.apply($, allPromises).done(function () {
+							return importReport();
+						}).done(function () {
 							self.loadReportsAndFolder();
 						});
 					});
@@ -4336,6 +4336,9 @@ var settingPageViewModel = function (options) {
 	self.allowUsersToCreateDashboards = ko.observable(true);
 	self.useAltPdf = ko.observable(false);
 	self.altPdfRowLimit = ko.observable(100);
+	self.applyExportRowLimit = ko.observable(false);
+	self.exportRowLimit = ko.observable(10000);
+	self.exportRowLimitMode = ko.observable('warn');
 	self.useAltPivot = ko.observable(false);
 	self.dontXmlExport = ko.observable(false);
 	self.dontWordExport = ko.observable(false);
@@ -4497,6 +4500,8 @@ var settingPageViewModel = function (options) {
 							allowUsersToCreateDashboards: self.allowUsersToCreateDashboards(),
 							useAltPdf: self.useAltPdf(),
 							altPdfRowLimit: Math.min(1000, Math.max(1, parseInt(self.altPdfRowLimit()) || 100)),
+							exportRowLimit: self.applyExportRowLimit() ? Math.max(1, parseInt(self.exportRowLimit()) || 10000) : 0,
+							exportRowLimitMode: self.exportRowLimitMode() === 'block' ? 'block' : 'warn',
 							useAltPivot: self.useAltPivot(),
 							dontXmlExport: self.dontXmlExport(),
 							dontWordExport: self.dontWordExport(),
@@ -4557,6 +4562,9 @@ var settingPageViewModel = function (options) {
 				self.allowUsersToCreateDashboards(settings.allowUsersToCreateDashboards === false ? false : true);
 				self.useAltPdf(settings.useAltPdf);
 				self.altPdfRowLimit(settings.altPdfRowLimit || 100);
+				self.applyExportRowLimit((parseInt(settings.exportRowLimit) || 0) > 0);
+				self.exportRowLimit(parseInt(settings.exportRowLimit) || 10000);
+				self.exportRowLimitMode(settings.exportRowLimitMode === 'block' ? 'block' : 'warn');
 				self.useAltPivot(settings.useAltPivot);
 				self.dontXmlExport(settings.dontXmlExport);
 				self.dontWordExport(settings.dontWordExport);

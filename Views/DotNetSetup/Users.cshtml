@@ -21,6 +21,7 @@
         $(document).ready(function () {
             ajaxcall({ url: '@Url.Action("GetUsersAndRoles", "DotNetReportApi")' }).done(function (data) {
                 if (data.d) data = data.d;
+                window.currentUserId = data.currentUserId || window.currentUserId;
                 var vm = new usersAccessViewModel({
                     userSettings: data,
                     apiUrl: '@Url.Action("CallPostReportApi", "DotNetReportApi")',
