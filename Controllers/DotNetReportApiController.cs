@@ -1424,7 +1424,11 @@ namespace ReportBuilder.Web.Controllers
                     {
                         new KeyValuePair<string, string>("account", settings.AccountApiToken),
                         new KeyValuePair<string, string>("dataConnect", settings.DataConnectApiToken),
-                        new KeyValuePair<string, string>("source", source ?? "")
+                        new KeyValuePair<string, string>("source", source ?? ""),
+                        new KeyValuePair<string, string>("clientId", settings.ClientId ?? ""),
+                        new KeyValuePair<string, string>("userId", settings.UserId ?? ""),
+                        new KeyValuePair<string, string>("adminMode", settings.CanUseAdminMode ? "true" : "false"),
+                        new KeyValuePair<string, string>("enforcePermissions", "true")
                     });
                     var response = client.PostAsync(new Uri(settings.ApiUrl + "/ReportApi/GetAccountUsersAndRoles"), content).Result;
                     if (!response.IsSuccessStatusCode) return null;
