@@ -432,6 +432,18 @@
                                     <label class="form-check-label">Show Page Size on PDF & Word export</label>
                                     <small class="text-muted d-block">Display document dimensions in exported PDF & Word.</small>
                                 </div>
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input" id="applyExportRowLimit" data-bind="checked: applyExportRowLimit">
+                                    <label class="form-check-label" for="applyExportRowLimit">Apply Export Row Limit</label>
+                                    <small class="text-muted d-block">Ask users to schedule exports over this many rows.</small>
+                                </div>
+                                <div class="d-flex align-items-center gap-2 mb-2 mt-1 ms-4">
+                                    <input class="form-control form-control-sm" type="number" min="1" id="exportRowLimit" title="Row limit" data-bind="value: exportRowLimit, enable: applyExportRowLimit" style="max-width: 120px;">
+                                    <select class="form-select form-select-sm" style="max-width: 260px;" data-bind="value: exportRowLimitMode, enable: applyExportRowLimit">
+                                        <option value="warn">Warn, allow export anyway</option>
+                                        <option value="block">Block, must schedule</option>
+                                    </select>
+                                </div>
 
                                 <h6 class="mt-3 mb-2">AI Assistant <span class="badge bg-warning text-dark" style="font-size: 10px;">BETA</span></h6>
                                 <div class="mb-2">

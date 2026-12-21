@@ -318,9 +318,12 @@ namespace ReportBuilder.WebForms.DotNetReport
                 {
                     data["settings"] = WithoutEmailSettings(accountSettingsJson);
                 }
+                var includeSql = settings.CanUseAdminMode && data.ContainsKey("includeSql")
+                    && string.Equals(Convert.ToString((object)data["includeSql"]), "true", StringComparison.OrdinalIgnoreCase);
                 var adminMode = false; var dashboardId = 0; var folderId = 0; var reportId = 0;
                 foreach (var key in data.Keys)
                 {
+                    if (string.Equals(key, "includeSql", StringComparison.OrdinalIgnoreCase)) continue;
                     if (key == "dataConnect" && data[key] != null)
                     {
                         requestData["dataConnect"] = data[key];
@@ -392,6 +395,10 @@ namespace ReportBuilder.WebForms.DotNetReport
                 var response = client.PostAsync(new Uri(settings.ApiUrl + methodName), content).Result;
                 var stringContent = response.Content.ReadAsStringAsync().Result;
                 if (viewOnly && response.IsSuccessStatusCode) stringContent = DotNetReportPermissions.HideChangeOptions(stringContent);
+                if (!includeSql && response.IsSuccessStatusCode && methodName.Equals("/ReportApi/GetDataDrivenQueries", StringComparison.OrdinalIgnoreCase))
+                {
+                    stringContent = WithoutDataDrivenSql(stringContent);
+                }
 
                 // Permission grants may have just changed
                 if (response.IsSuccessStatusCode && methodName.Equals("/ReportApi/ChangeAccountSettings", StringComparison.OrdinalIgnoreCase))
@@ -404,6 +411,30 @@ namespace ReportBuilder.WebForms.DotNetReport
             }
         }
 
+        private static string WithoutDataDrivenSql(string json)
+        {
+            try
+            {
+                var node = Newtonsoft.Json.Linq.JToken.Parse(json);
+                var root = node is Newtonsoft.Json.Linq.JObject o && o["d"] is Newtonsoft.Json.Linq.JObject d ? d : node as Newtonsoft.Json.Linq.JObject;
+                if (root?["result"] is Newtonsoft.Json.Linq.JObject r) root = r;
+                if (root?["queries"] is Newtonsoft.Json.Linq.JArray queries)
+                {
+                    foreach (var q in queries.OfType<Newtonsoft.Json.Linq.JObject>())
+                    {
+                        foreach (var k in q.Properties().Select(p => p.Name).Where(k => string.Equals(k, "sqlQuery", StringComparison.OrdinalIgnoreCase)).ToList())
+                            q.Remove(k);
+                    }
+                    return node.ToString(Newtonsoft.Json.Formatting.None);
+                }
+                return json;
+            }
+            catch
+            {
+                return "{\"queries\":[]}";
+            }
+        }
+
         // Account level changes are only available in Admin Mode, the front end flag can be tampered with so check it here too
         private static readonly string[] AdminOnlyApiMethods = new[]
         {
@@ -412,7 +443,9 @@ namespace ReportBuilder.WebForms.DotNetReport
             "/ReportApi/ChangeAccountSettings",
             "/ReportApi/GetAccountInfo",
             "/ReportApi/SaveAccountRole",
-            "/ReportApi/DeleteAccountRole"
+            "/ReportApi/DeleteAccountRole",
+            "/ReportApi/SaveDataDrivenQuery",
+            "/ReportApi/DeleteDataDrivenQuery"
         };
 
         // Admin Mode or the matching permission; the Api checks again

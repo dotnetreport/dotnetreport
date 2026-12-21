@@ -105,7 +105,7 @@
         <!-- /ko -->
         <!-- ko if: $parent.Operator()=='in' || $parent.Operator()=='not in'-->
         <select multiple class="form-control" data-bind="attr: { required: !$parent.IsFilterOnFly }, select2: { dropdownParent: '#filter-'+uiId, placeholder: 'Please Choose', allowClear: true }, lookupSearch: $parent.SearchLookupList, options: $parent.LookupList, optionsText: 'text', optionsValue: $parent.IsConditionalFilter ? 'text': 'id', selectedOptions: $parent.ValueIn"></select>
-        <button type="button" class="btn btn-link btn-sm p-0" data-bind="click: $parent.SelectAllLookup, visible: $parent.LookupList().length > 0 && $parent.ValueIn().length < $parent.LookupList().length">Select all</button>
+        <button type="button" class="btn btn-link btn-sm p-0" data-bind="click: $parent.SelectAllLookup, visible: $parent.ValueIn && $parent.LookupList().length > 0 && $parent.ValueIn().length < $parent.LookupList().length">Select all</button>
         <!-- /ko -->
         <!-- /ko -->
     </div>
@@ -516,7 +516,7 @@
             <thead style="position: sticky; top: -1px; z-index: 2;" data-bind="if: !$parents[2].noHeaderRow(), attr: {id: 'report-table-head' + $parents[2].ReportID(), 'data-table-uid': $parents[2]._chartUid}">
                 <tr class="no-highlight" data-bind="sortableColumns: { handle: '.sortable', cursor: 'move', placeholder: 'drop-highlight',selectedFields: $parents[2].SelectedFields }">
                     <!-- ko if: $parentContext.$parentContext.$parent.canDrilldown() && !IsDrillDown() && !CanExpandOption() && (!$parents[2].hasPivotColumn() || ($parents[2].hasPivotColumn() && $parents[2].appSettings.useAltPivot)) -->
-                    <th style="width: 30px; border-left: 1px solid;" data-bind="style: {'background-color': ko.unwrap(Columns[0].headerBackColor) || ($data.headerStyle ? $data.headerStyle.backColor() : ''), 'border-top': $data.headerBorderCss ? $data.headerBorderCss() : '', 'border-bottom': $data.headerBorderCss ? $data.headerBorderCss() : '', 'border-left': ($data.headerBorderCss && $data.headerBorderCss()) || '1px solid'}"></th>
+                    <th style="width: 30px; border-left: 1px solid;" data-bind="style: {'background-color': (Columns[0] && ko.unwrap(Columns[0].headerBackColor)) || ($data.headerStyle ? $data.headerStyle.backColor() : ''), 'border-top': $data.headerBorderCss ? $data.headerBorderCss() : '', 'border-bottom': $data.headerBorderCss ? $data.headerBorderCss() : '', 'border-left': ($data.headerBorderCss && $data.headerBorderCss()) || '1px solid'}"></th>
                     <!-- /ko -->
                     <!-- ko template: 'report-column-header', data: $data -->
                     <!-- /ko-->
@@ -721,8 +721,12 @@
         <div class="list-overflow-auto" style="padding-top: 0; margin-top: 0;">
             <p data-bind="html: ReportDescription, visible: ReportDescription"></p>
             <div data-bind="with: ReportResult" class="small">
-                <div data-bind="visible: !ReportData() && !($parent.matrixReady && $parent.matrixReady())">
+                <div data-bind="visible: !ReportData() && !HasError() && !($parent.matrixReady && $parent.matrixReady())">
                     <div class="report-spinner"></div>
+                </div>
+                <div class="alert alert-danger" data-bind="visible: HasError">
+                    <b>An error occurred while running this sub report</b>
+                    <div data-bind="text: Exception"></div>
                 </div>
                 <!-- ko if: !$parent._isPlaceholder -->
                 <div data-bind="template: 'report-template', data: $data"></div>
@@ -1408,6 +1412,7 @@
                     </div>
                 </div>
 
+                <!-- ko if: selectedOption() != 'once' -->
                 <div class="dr-sched-row">
                     <label class="dr-sched-label">Start Date</label>
                     <div class="dr-sched-control">
@@ -1447,6 +1452,7 @@
                         <!-- /ko -->
                     </div>
                 </div>
+                <!-- /ko -->
             </div>
         </div>
     </div>
@@ -1631,7 +1637,7 @@
                     <div class="form-group row">
                         <label class="col-sm-5 col-md-5 control-label">Link to this URL</label>
                         <div class="col-sm-7 col-md-7">
-                            <input type="text" class="form-control" required placeholder="Enter a url to open" data-bind="value: LinkToUrl" title="Valid URL needs to start with http:// or https://">
+                            <div class="input-group"><input type="text" class="form-control" required placeholder="Enter a url to open" data-bind="value: LinkToUrl"><button type="button" class="btn btn-outline-secondary" tabindex="-1" data-bind="bsPopover: { trigger: 'focus', placement: 'bottom', html: true, container: '#linkModal', content: '<div style=\'font-size:12px\'><code>https://site.com/Orders</code> a full URL<br><code>/Orders</code> a page on this site<br><code>/Orders/Details/{value}</code> {value} is replaced by the field value<div class=\'text-muted mt-1\'>Or leave out {value} and check Send field value as Query Parameter, e.g. /Orders/Details?id=10249</div></div>' }"><i class="fa fa-question-circle"></i></button></div>
                         </div>
                     </div>
                     <div class="checkbox">
@@ -3105,7 +3111,7 @@
                     <i class="fa fa-folder-open"></i> Choose Folder
                 </label>
                 <div>
-                    <select class="form-select" style="width: 100%;" data-bind="options: Folders, optionsText: function(f) { return f.FolderPath || f.FolderName; }, optionsValue: 'Id', value: FolderID, valueAllowUnset: true"></select>
+                    <select class="form-select" style="width: 100%;" data-bind="select2: { plainText: true, placeholder: 'Search folders' }, options: Folders, optionsText: function(f) { return f.FolderPath || f.FolderName; }, optionsValue: 'Id', value: FolderID, valueAllowUnset: true"></select>
                 </div>
             </div>
             <hr />
@@ -3489,7 +3495,7 @@
                                     <div class="form-group row mb-2" data-bind="visible: SaveReport">
                                         <label class="control-label"><i class="fa fa-folder-open"></i> Folder</label>
                                         <div>
-                                            <select class="form-select form-select-sm" style="width: 100%;" data-bind="options: Folders, optionsText: function(f) { return f.FolderPath || f.FolderName; }, optionsValue: 'Id', value: FolderID, valueAllowUnset: true"></select>
+                                            <select class="form-select form-select-sm" style="width: 100%;" data-bind="select2: { plainText: true, placeholder: 'Search folders' }, options: Folders, optionsText: function(f) { return f.FolderPath || f.FolderName; }, optionsValue: 'Id', value: FolderID, valueAllowUnset: true"></select>
                                         </div>
                                     </div>
                                 </div>
@@ -3655,7 +3661,7 @@
                                 <div class="form-group row mb-2" data-bind="visible: SaveReport">
                                     <label class="control-label"><i class="fa fa-folder-open"></i> Folder</label>
                                     <div>
-                                        <select class="form-select" style="width: 100%;" data-bind="options: Folders, optionsText: function(f) { return f.FolderPath || f.FolderName; }, optionsValue: 'Id', value: FolderID, valueAllowUnset: true"></select>
+                                        <select class="form-select" style="width: 100%;" data-bind="select2: { plainText: true, placeholder: 'Search folders' }, options: Folders, optionsText: function(f) { return f.FolderPath || f.FolderName; }, optionsValue: 'Id', value: FolderID, valueAllowUnset: true"></select>
                                     </div>
                                 </div>
                             </div>
