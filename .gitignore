@@ -192,6 +192,7 @@ ModelManifest.xml
 /App_Data
 /wwwroot
 /package-lock.json
+/tests/
 /.vscode
 /src
 /*.tgz

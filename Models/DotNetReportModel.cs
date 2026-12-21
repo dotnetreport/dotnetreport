@@ -538,6 +538,7 @@ namespace ReportBuilder.Web.Models
         public string fieldName { get; set; }
         public string fieldLabel { get; set; }
         public string fieldLabel2 { get; set; }
+        public ReportHeaderColumn Copy() => (ReportHeaderColumn)MemberwiseClone();
         public bool hideStoredProcColumn { get; set; }
         public int? decimalPlacesDigit { get; set; }
         public string fieldAlign { get; set; }
@@ -1518,7 +1519,11 @@ namespace ReportBuilder.Web.Models
                         if (!string.IsNullOrEmpty(cellValue))
                         {
                             var increment = rowstart==3 ? 1 : 0;
-                            var hyperlinkAddress = formatColumn.LinkFieldItem.SendAsQueryParameter ? $"{formatColumn.LinkFieldItem.LinkToUrl}?{formatColumn.LinkFieldItem.QueryParameterName}={cellValue}" : formatColumn.LinkFieldItem.LinkToUrl;
+                            var url = formatColumn.LinkFieldItem.LinkToUrl;
+                            var val = cellValue.Replace("'", "").Replace("\"", "");
+                            var hyperlinkAddress = Regex.IsMatch(url, @"\{value\}", RegexOptions.IgnoreCase)
+                                ? Regex.Replace(url, @"\{value\}", Uri.EscapeDataString(val), RegexOptions.IgnoreCase)
+                                : formatColumn.LinkFieldItem.SendAsQueryParameter ? $"{url}?{formatColumn.LinkFieldItem.QueryParameterName}={cellValue}" : url;
                             var linkUri = BuildHyperlinkUri(hyperlinkAddress);
                             if (linkUri != null)
                             {
@@ -1578,6 +1583,7 @@ namespace ReportBuilder.Web.Models
                 if (width.EndsWith("px") && double.TryParse(width.Replace("px", ""), out pxValue) && pxValue > 0)
                 {
                     ws.Column(colstart + i).Width = pxValue / 7;
+                    ws.Cells[ws.Dimension.Start.Row, colstart + i, ws.Dimension.End.Row, colstart + i].Style.WrapText = true;
                 }
             }
         }
@@ -2466,7 +2472,7 @@ namespace ReportBuilder.Web.Models
             ";
 
             var sqlCount = $"SELECT COUNT(*) FROM ({sqlQry}) as countQry";
-            var totalRecords = databaseConnection.GetTotalRecords(connectionString, sqlCount, finalPivotSql);
+            var totalRecords = databaseConnection.GetTotalRecords(connectionString, sqlCount, finalPivotSql, parameters);
 
             sqlQry += "\r\n" +
                 $" ORDER BY 1 {(desc ? "DESC" : "")} \r\n" +
@@ -3129,10 +3135,16 @@ namespace ReportBuilder.Web.Models
             if (anyDuped)
             {
                 var selectEnd = sql.IndexOf("{FROM}", StringComparison.OrdinalIgnoreCase);
+                // sub report SQL comes back with a plain FROM
+                if (selectEnd < 0 && dbtype == "MS SQL" && Regex.IsMatch(sql, @"^\s*SELECT\b", RegexOptions.IgnoreCase))
+                {
+                    selectEnd = FindFromIndex(sql);
+                    if (selectEnd >= sql.Length) selectEnd = -1;
+                }
                 if (selectEnd >= 0) // custom SQL has no {FROM} placeholder — leave it untouched
                 {
                     var selectPrefix = Regex.Match(sql, @"^\s*SELECT\s+(TOP\s+\d+\s+)?(DISTINCT\s+)?", RegexOptions.IgnoreCase).Value;
-                    countSource = selectPrefix + string.Join(", ", countFields) + sql.Substring(selectEnd);
+                    countSource = selectPrefix + string.Join(", ", countFields) + " " + sql.Substring(selectEnd);
                 }
             }
             var countInner = countSource.Replace("{FROM}", "FROM");
@@ -3368,6 +3380,7 @@ namespace ReportBuilder.Web.Models
                 .Where(dc => !outerGroupColumns.Contains(dc.ColumnName))
                 .ToList();
             int nonGroupColCount = nonGroupDtColumns.Count;
+            var detailColumns = columns?.Where(c => !outerGroupColumns.Contains(DtName(c))).ToList();
             int currentRow = rowstart;
 
             void WriteHeaderRow()
@@ -3547,7 +3560,7 @@ namespace ReportBuilder.Web.Models
                 WriteLevel(dt.AsEnumerable().ToList(), 0);
                 if (includeGrandTotal && allRows.Any())
                     WriteSubTotalRow(allRows, true);
-                ApplyColumnWidths(ws, colstart, dt.Columns.Count, columns);
+                ApplyColumnWidths(ws, colstart, nonGroupColCount, detailColumns);
                 return;
             }
 
@@ -3598,7 +3611,7 @@ namespace ReportBuilder.Web.Models
             if (includeGrandTotal && allRows.Any())
                 WriteSubTotalRow(allRows, true);
 
-            ApplyColumnWidths(ws, colstart, dt.Columns.Count, columns);
+            ApplyColumnWidths(ws, colstart, nonGroupColCount, detailColumns);
         }
 
         public static async Task<byte[]> GetExcelFile(string reportSql, string connectKey, string reportName, string chartData = null, bool allExpanded = false,bool hasSubreports =false,
@@ -3614,6 +3627,7 @@ namespace ReportBuilder.Web.Models
             var dt = data.dt;
             bool isFilterDetail = false;
             if (pivot) dt = Transpose(dt);
+            ApplyStoredProcColumns(dt, qry.sql, columns);
 
             if (columns?.Count > 0)
             {
@@ -3641,6 +3655,8 @@ namespace ReportBuilder.Web.Models
                     dt = DotNetReportHelper.PushDatasetIntoDataTable(dt, ds, pivotColumn, pivotFunction, expandSqls);
                 }
             }
+
+            AlignPivotColumns(dt, columns);
 
             using (ExcelPackage xp = new ExcelPackage())
             {
@@ -3901,6 +3917,38 @@ namespace ReportBuilder.Web.Models
             }
         }
         
+        // Same ranges as getDateRange in dotnetreport.js; null means no limit on that side
+        public static (DateTime? start, DateTime? end) GetConditionDateRange(string range, string days, DateTime today)
+        {
+            int.TryParse(days, out var n);
+            var week = today.AddDays(-(int)today.DayOfWeek);
+            var month = new DateTime(today.Year, today.Month, 1);
+            var year = new DateTime(today.Year, 1, 1);
+            switch (range)
+            {
+                case "Today +": return (today, today.AddDays(n));
+                case "Today -": return (today.AddDays(-n), today);
+                case "Yesterday": return (today.AddDays(-1), today.AddDays(-1));
+                case "This Week": return (week, week.AddDays(6));
+                case "Last Week": return (week.AddDays(-7), week.AddDays(-1));
+                case "This Month": return (month, month.AddMonths(1).AddDays(-1));
+                case "Last Month": return (month.AddMonths(-1), month.AddDays(-1));
+                case "This Year": return (year, year.AddYears(1).AddDays(-1));
+                case "Last Year": return (year.AddYears(-1), year.AddDays(-1));
+                case "This Week To Date": return (week, today);
+                case "This Month To Date": return (month, today);
+                case "This Year To Date": return (year, today);
+                case "Last 30 Days": return (today.AddDays(-30), today);
+                case ">= Today": return (today, null);
+                case "<= Today": return (null, today);
+                case ">= Today +": return (today.AddDays(n), null);
+                case "<= Today +": return (null, today.AddDays(n));
+                case ">= Today -": return (today.AddDays(-n), null);
+                case "<= Today -": return (null, today.AddDays(-n));
+                default: return (today, today);
+            }
+        }
+
         // Same rules as the on-screen conditional formatting; the last matching rule wins
         public static FieldConditionFormat MatchFieldCondition(ReportHeaderColumn col, object raw)
         {
@@ -3937,6 +3985,13 @@ namespace ReportBuilder.Web.Models
                     case ">=": ok = Cmp(c.value) >= 0; break;
                     case "<=": ok = Cmp(c.value) <= 0; break;
                     case "between": ok = Cmp(c.value) >= 0 && Cmp(c.value2) <= 0; break;
+                    case "range":
+                        if (date.HasValue)
+                        {
+                            var (start, end) = GetConditionDateRange(c.value, c.value2, DateTime.Today);
+                            ok = (start == null || date >= start) && (end == null || date <= end);
+                        }
+                        break;
                 }
                 if (ok) hit = c;
             }
@@ -4112,6 +4167,35 @@ namespace ReportBuilder.Web.Models
             return candidate;
         }
 
+        private static void ApplyStoredProcColumns(DataTable dt, string sql, List<ReportHeaderColumn> columns)
+        {
+            if (columns == null || sql == null || !(sql.StartsWith("EXEC") || sql.StartsWith("CALL"))) return;
+            foreach (var col in columns.Where(c => c.hideStoredProcColumn && dt.Columns.Contains(c.fieldName))) dt.Columns.Remove(col.fieldName);
+            columns.RemoveAll(c => c.hideStoredProcColumn);
+            var ordinal = 0;
+            foreach (var col in columns.Where(c => !string.IsNullOrEmpty(c.fieldName) && dt.Columns.Contains(c.fieldName))) dt.Columns[col.fieldName].SetOrdinal(ordinal++);
+        }
+
+        private static void AlignPivotColumns(DataTable dt, List<ReportHeaderColumn> columns)
+        {
+            ReportHeaderColumn Field(string name) => columns?.FirstOrDefault(c => c.fieldName == name);
+            string Prefix(string name) => name.Substring(0, name.LastIndexOf('|') + 1);
+            var names = dt.Columns.Cast<DataColumn>().Select(c => c.ColumnName).ToList();
+            if (!names.Any(n => Prefix(n) != "" && Field(n) == null && Field(n.Substring(Prefix(n).Length)) != null)) return;
+
+            var aligned = names.Select(n =>
+            {
+                if (Field(n) != null) return Field(n);
+                var value = n.Substring(Prefix(n).Length);
+                var col = Field(value)?.Copy() ?? new ReportHeaderColumn();
+                col.fieldLabel = Prefix(n) + (string.IsNullOrEmpty(col.fieldLabel) ? value : col.fieldLabel);
+                col.fieldName = n;
+                return col;
+            }).ToList();
+            columns.Clear();
+            columns.AddRange(aligned);
+        }
+
         private async static Task<DataTable> BuildExportData(string reportSql, string connectKey, string expandSqls = null, List<ReportHeaderColumn> columns = null, bool pivot = false, string pivotColumn = null, string pivotFunction = null)
         {
 
@@ -4126,6 +4210,7 @@ namespace ReportBuilder.Web.Models
 
 
             if (pivot) dt = Transpose(dt);
+            ApplyStoredProcColumns(dt, qry.sql, columns);
 
             if (columns?.Count > 0)
             {
@@ -4163,6 +4248,7 @@ namespace ReportBuilder.Web.Models
                     dt = PushDatasetIntoDataTable(dt, ds, pivotColumn, pivotFunction, expandSqls);
                 }
             }
+            AlignPivotColumns(dt, columns);
 
             return dt;
         }
@@ -5147,7 +5233,8 @@ namespace ReportBuilder.Web.Models
                         Bold = new Bold(),
                     }, new Text(reportName)));
                     header.ParagraphProperties = new ParagraphProperties(new Justification() { Val = JustificationValues.Center });
-                    if (!hideReportName) body.AppendChild(header);
+                    bool nameInHeader = hasCustomHtml && hasHeaderHtml && headerHtml.Contains("{report.name}");
+                    if (!hideReportName && !nameInHeader) body.AppendChild(header);
 
                     // Add filter details if present
                     if (!string.IsNullOrEmpty(filterDetailsText))
@@ -5925,17 +6012,22 @@ namespace ReportBuilder.Web.Models
 
             if (allRules.Count == 0) return customHtml;
 
-            var allElements = doc.DocumentNode.SelectNodes("//*[@class or @id]");
+            var allElements = doc.DocumentNode.SelectNodes("//*");
             if (allElements == null) return customHtml;
 
             var orderedRules = allRules.OrderBy(r => r.Specificity).ThenBy(r => r.Order).ToList();
+            var rulesByElement = new Dictionary<string, List<CssRule>>();
 
             foreach (var el in allElements)
             {
                 var normal = new Dictionary<string, string>();
                 var important = new Dictionary<string, string>();
 
-                foreach (var rule in orderedRules)
+                var key = $"{el.Name}|{el.GetAttributeValue("id", "")}|{el.GetAttributeValue("class", "")}";
+                if (!rulesByElement.TryGetValue(key, out var candidates))
+                    rulesByElement[key] = candidates = orderedRules.Where(r => MatchesSimple(r, el)).ToList();
+
+                foreach (var rule in candidates)
                 {
                     if (!RuleMatches(rule, el)) continue;
 
@@ -6187,6 +6279,7 @@ namespace ReportBuilder.Web.Models
         {
             customHtml = ApplyExternalCssInline(customHtml, GetWordReportCss());
             customHtml = RemoveHiddenElementsForWord(customHtml);
+            if (addTableBorders) customHtml = ApplyInheritedStylesForWord(customHtml);
             var doc = new HtmlAgilityPack.HtmlDocument();
             doc.LoadHtml(customHtml);
             string result = doc.DocumentNode.OuterHtml;
@@ -6196,7 +6289,7 @@ namespace ReportBuilder.Web.Models
             result = ConvertGridToTable(result);
             result = ConvertAutoMarginToTable(result);
             result = TightenTableCellsForWord(result);
-            if (addTableBorders) result = EnsureTableBordersForWord(result);
+            if (addTableBorders) result = KeepTableSpacingForWord(EnsureTableBordersForWord(result));
             result = WrapPlainBackgroundDivsInTable(result); // *** naya step ***
             result = EnsureTableBackgroundCompat(result);
             result = FixImageSizingForWord(result);
@@ -6687,17 +6780,94 @@ namespace ReportBuilder.Web.Models
             {
                 var tableStyle = table.GetAttributeValue("style", "");
                 if (tableStyle.IndexOf("border-collapse", StringComparison.OrdinalIgnoreCase) < 0)
-                    tableStyle = (tableStyle + " border-collapse:collapse;").Trim();
+                    tableStyle = "border-collapse:collapse; " + tableStyle;
                 table.SetAttributeValue("style", tableStyle);
 
-                foreach (var cell in table.Descendants().Where(n => n.Name == "td" || n.Name == "th"))
+                var classes = table.GetAttributeValue("class", "").Split(' ');
+                if (!classes.Contains("table") || classes.Contains("table-borderless")) continue;
+
+                foreach (var cell in table.Descendants().Where(n => (n.Name == "td" || n.Name == "th") && n.Ancestors("table").First() == table))
                 {
                     var style = cell.GetAttributeValue("style", "");
                     // Respect a border the stylesheet already supplied, whatever form it took.
                     if (Regex.IsMatch(style, @"(^|;)\s*border(-(top|right|bottom|left))?\s*:", RegexOptions.IgnoreCase)) continue;
-                    cell.SetAttributeValue("style", $"{style} border:{defaultBorder};".Trim());
+                    cell.SetAttributeValue("style", $"border:{defaultBorder}; {style}".Trim());
                 }
             }
+
+            return doc.DocumentNode.OuterHtml;
+        }
+
+        private static string ApplyInheritedStylesForWord(string customHtml)
+        {
+            var doc = new HtmlAgilityPack.HtmlDocument();
+            doc.LoadHtml(customHtml);
+
+            var elements = doc.DocumentNode.SelectNodes("//p | //div | //span | //td | //th | //li");
+            if (elements == null) return customHtml;
+
+            var headingSizes = new Dictionary<string, string> { ["h1"] = "24pt", ["h2"] = "18pt", ["h3"] = "13.5pt", ["h4"] = "12pt", ["h5"] = "10pt", ["h6"] = "7.5pt" };
+
+            foreach (var el in elements)
+            {
+                var style = el.GetAttributeValue("style", "");
+                var added = "";
+                foreach (var property in new[] { "font-family", "font-size" })
+                {
+                    if (!string.IsNullOrEmpty(ExtractStyleValue(style, property))) continue;
+                    var inherited = el.Ancestors().Select(a => ExtractStyleValue(a.GetAttributeValue("style", ""), property)
+                        ?? (property == "font-size" && headingSizes.TryGetValue(a.Name, out var size) ? size : null)).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+                    if (inherited == null || (property == "font-size" && ToPixels(inherited) <= 0)) continue;
+                    added += $"{property}:{inherited}; ";
+                }
+                if (el.Name == "p" && !Regex.IsMatch(style, @"(^|;)\s*margin(-bottom)?\s*:", RegexOptions.IgnoreCase)
+                    && !el.Ancestors().Any(a => a.Name == "td" || a.Name == "th" || a.Name == "li" || Regex.IsMatch(a.Name, "^h[1-6]$")))
+                    added += "margin-bottom:12pt; ";
+                if (added != "") el.SetAttributeValue("style", (added + style).Trim());
+            }
+
+            return doc.DocumentNode.OuterHtml;
+        }
+
+        private static string KeepTableSpacingForWord(string customHtml)
+        {
+            var doc = new HtmlAgilityPack.HtmlDocument();
+            doc.LoadHtml(customHtml);
+
+            var tables = doc.DocumentNode.SelectNodes("//table");
+            if (tables == null) return customHtml;
+
+            double Margin(HtmlNode table, string side)
+            {
+                var style = table.GetAttributeValue("style", "");
+                var own = ExtractStyleValue(style, "margin-" + side);
+                if (!string.IsNullOrEmpty(own)) return ToPixels(own);
+                var all = (ExtractStyleValue(style, "margin") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                return all.Length == 0 ? 0 : ToPixels(side == "bottom" && all.Length > 2 ? all[2] : all[0]);
+            }
+            HtmlNode Sibling(HtmlNode node, Func<HtmlNode, HtmlNode> move)
+            {
+                do { node = move(node); }
+                while (node != null && (node.NodeType == HtmlNodeType.Comment || (node.NodeType == HtmlNodeType.Text && string.IsNullOrWhiteSpace(node.InnerText))));
+                return node;
+            }
+            HtmlNode Spacer(double px)
+            {
+                var pt = Math.Max(1, px * 0.75).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+                return HtmlNode.CreateNode($"<p style=\"margin:0; font-size:1pt; line-height:{pt}pt; mso-line-height-rule:exactly;\">&nbsp;</p>");
+            }
+
+            foreach (var table in tables.ToList())
+            {
+                var previous = Sibling(table, n => n.PreviousSibling);
+                var next = Sibling(table, n => n.NextSibling);
+                var afterTable = previous?.Name == "table";
+                var top = Math.Max(Margin(table, "top"), afterTable ? Margin(previous, "bottom") : 0);
+                if (top > 0 || afterTable) table.ParentNode.InsertBefore(Spacer(top), table);
+                if (next != null && next.Name != "table" && Margin(table, "bottom") > 0) table.ParentNode.InsertAfter(Spacer(Margin(table, "bottom")), table);
+            }
+            foreach (var table in tables)
+                table.SetAttributeValue("style", table.GetAttributeValue("style", "").TrimEnd().TrimEnd(';') + "; margin-top:0; margin-bottom:0;");
 
             return doc.DocumentNode.OuterHtml;
         }
@@ -6771,6 +6941,8 @@ namespace ReportBuilder.Web.Models
             var rgb = Regex.Match(color, @"^\s*rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)");
             if (rgb.Success) return string.Concat(Enumerable.Range(1, 3).Select(g => Math.Min(255, int.Parse(rgb.Groups[g].Value)).ToString("X2")));
             var c = color.Trim().TrimStart('#');
+            var named = System.Drawing.Color.FromName(c);
+            if (named.IsKnownColor && !named.IsSystemColor) return named.A == 0 ? null : $"{named.R:X2}{named.G:X2}{named.B:X2}";
             if (c.Length == 3) c = string.Concat(c.Select(ch => new string(ch, 2)));
             return c.Length == 6 && c.All(Uri.IsHexDigit) ? c.ToUpperInvariant() : null;
         }
@@ -6853,6 +7025,9 @@ namespace ReportBuilder.Web.Models
                 catch (Exception ex) { Console.Error.WriteLine($"[Puppeteer] browser dispose failed: {ex.Message}"); }
             }
         }
+
+        public static string PageMarginCss(double topIn, double bottomIn) =>
+            FormattableString.Invariant($"@page {{ margin: {topIn:0.00}in 0.1in {bottomIn:0.00}in 0.1in !important; }}");
 
         private async static Task<LaunchOptions> GetBrowserLaunchOptions(bool debug)
         {
@@ -7138,6 +7313,10 @@ namespace ReportBuilder.Web.Models
 
                 double topMarginIn = headerEveryPage ? Math.Max(1.0, headerHeightIn + 0.3) : 0.75;
                 double bottomMarginIn = footerEveryPage ? Math.Max(1.0, footerHeightIn + 0.3) : 0.75;
+                if (headerEveryPage || footerEveryPage)
+                {
+                    try { await page.AddStyleTagAsync(new AddTagOptions { Content = PageMarginCss(topMarginIn, bottomMarginIn) }); } catch { }
+                }
 
                 var pdfOptions = new PdfOptions
                 {
