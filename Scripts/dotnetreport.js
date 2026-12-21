@@ -573,8 +573,8 @@ function scheduleBuilder(userId, getTimeZonesUrl,appSettings, apiUrl, previewEma
 			EmailQueryId: self.useEmailQuery() ? (self.emailQueryId() || null) : null,
 			UseEmailQuery: self.useEmailQuery(),
 			UserId: userId,
-			ScheduleStart: self.hasScheduleStart() ? self.scheduleStart() : '',
-			ScheduleEnd: self.hasScheduleEnd() ? self.scheduleEnd() : '',
+			ScheduleStart: self.hasScheduleStart() && self.selectedOption() != 'once' ? self.scheduleStart() : '',
+			ScheduleEnd: self.hasScheduleEnd() && self.selectedOption() != 'once' ? self.scheduleEnd() : '',
 			Format: JSON.stringify({
 				exportFormat: self.format(),
 				size: self.getPageOption(self.format())?.size || null,
