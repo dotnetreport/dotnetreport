@@ -290,7 +290,7 @@ var usersAccessViewModel = function (options) {
 	};
 	self.loadSqlSources = function () {
 		_.forEach(self.sqlSources, function (src) {
-			api('GetDataDrivenQueries', { includeGlobal: true, queryType: src.queryType }).done(function (x) {
+			api('GetDataDrivenQueries', { includeGlobal: true, queryType: src.queryType, includeSql: true }).done(function (x) {
 				x = unwrap(x) || {};
 				var first = (x.queries || [])[0];
 				src.savedId(first ? first.id : 0);
