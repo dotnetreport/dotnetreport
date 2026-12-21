@@ -230,6 +230,7 @@ namespace ReportBuilder.Web.Jobs
             // Get all reports with schedule and run the ones that are due
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 DotNetReportHelper.defaultDateFormat = "United States";
                 try
                 {

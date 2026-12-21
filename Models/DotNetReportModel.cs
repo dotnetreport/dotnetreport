@@ -1139,6 +1139,7 @@ namespace ReportBuilder.Web.Models
 
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var response = await client.GetAsync(String.Format("{0}/ReportApi/GetDataConnectKey?account={1}&dataConnect={2}", connect.ApiUrl, connect.AccountApiKey, connect.DatabaseApiKey));
 
                 if (!response.IsSuccessStatusCode)
@@ -1691,6 +1692,7 @@ namespace ReportBuilder.Web.Models
         {
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var response = await client.GetAsync(String.Format("{0}/ReportApi/GetCustomFunctions?account={1}&dataConnect={2}&clientId=", StaticConfig.GetValue<string>("dotNetReport:apiUrl"), accountKey, dataConnectKey));
                 response.EnsureSuccessStatusCode();
                 var content = await response.Content.ReadAsStringAsync();
@@ -1704,6 +1706,7 @@ namespace ReportBuilder.Web.Models
         {
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var settings = new DotNetReportSettings
                 {
                     ApiUrl = StaticConfig.GetValue<string>("dotNetReport:apiUrl"),
@@ -1781,6 +1784,7 @@ namespace ReportBuilder.Web.Models
         {
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var response = await client.GetAsync(String.Format("{0}/ReportApi/GetTables?account={1}&dataConnect={2}&clientId=&includeDoNotDisplay=true&includeColumns=true", DotNetReportHelper.StaticConfig.GetValue<string>("dotNetReport:apiUrl"), accountKey, dataConnectKey));
                 response.EnsureSuccessStatusCode();
                 var content = await response.Content.ReadAsStringAsync();
@@ -1886,6 +1890,7 @@ namespace ReportBuilder.Web.Models
         {
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var response = await client.GetAsync(String.Format("{0}/ReportApi/GetFields?account={1}&dataConnect={2}&clientId={3}&tableId={4}&includeDoNotDisplay=true", DotNetReportHelper.StaticConfig.GetValue<string>("dotNetReport:apiUrl"), accountKey, dataConnectKey, "", tableId));
 
                 response.EnsureSuccessStatusCode();
@@ -1939,6 +1944,7 @@ namespace ReportBuilder.Web.Models
         {
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var response = await client.GetAsync(String.Format("{0}/ReportApi/GetProcedures?account={1}&dataConnect={2}&clientId=", DotNetReportHelper.StaticConfig.GetValue<string>("dotNetReport:apiUrl"), accountKey, dataConnectKey));
                 response.EnsureSuccessStatusCode();
                 var content = await response.Content.ReadAsStringAsync();

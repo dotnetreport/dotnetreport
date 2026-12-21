@@ -197,6 +197,8 @@ ModelManifest.xml
 /src
 /*.tgz
 /electron-app
+/tests
 
 # Local Dotnet Report settings written by the app (workspace, connections, email); never commit
 appsettings.dotnetreport.json
+appsettings.signin.json

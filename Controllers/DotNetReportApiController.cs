@@ -86,6 +86,8 @@ namespace ReportBuilder.Web.Controllers
             settings.Permissions = new List<string>(); // optional, ex { DotNetReportPermissions.ManageAccess }
             settings.DataFilters = new { }; // add global data filters to apply as needed https://dotnetreport.com/kb/docs/advance-topics/global-filters/
 
+            DotNetReportSignIn.ApplySignedInUser(HttpContext, settings, _configuration);
+
             // View Only wins over Admin Mode
             if (GetUserPermissions(settings).Contains(DotNetReportPermissions.ViewOnly)) settings.CanUseAdminMode = false;
 
@@ -392,6 +394,7 @@ namespace ReportBuilder.Web.Controllers
             {
                 using (var client = new HttpClient())
                 {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                     var content = new FormUrlEncodedContent(new[]
                     {
                         new KeyValuePair<string, string>("account", settings.AccountApiToken),
@@ -472,6 +475,7 @@ namespace ReportBuilder.Web.Controllers
 
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 settings = settings ?? GetSettings();
 
                 var methodName = (method ?? "").Trim();
@@ -1153,6 +1157,7 @@ namespace ReportBuilder.Web.Controllers
 
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var content = new FormUrlEncodedContent(new[]
                 {
                     new KeyValuePair<string, string>("account", settings.AccountApiToken),
@@ -1188,6 +1193,7 @@ namespace ReportBuilder.Web.Controllers
 
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var content = new FormUrlEncodedContent(new[]
                 {
                     new KeyValuePair<string, string>("account", settings.AccountApiToken),
@@ -1217,6 +1223,7 @@ namespace ReportBuilder.Web.Controllers
             var settings = GetSettings();
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var content = new FormUrlEncodedContent(new[]
                 {
             new KeyValuePair<string, string>("account", settings.AccountApiToken),
@@ -1268,6 +1275,7 @@ namespace ReportBuilder.Web.Controllers
             ValidateAccess("", "", dashboardId: id.GetValueOrDefault());
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var content = new FormUrlEncodedContent(new[]
                 {
                     new KeyValuePair<string, string>("account", settings.AccountApiToken),
@@ -1350,6 +1358,7 @@ namespace ReportBuilder.Web.Controllers
 
             using (var client = new HttpClient())
             {
+                client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                 var content = new FormUrlEncodedContent(new[]
                 {
                     new KeyValuePair<string, string>("account", settings.AccountApiToken),
@@ -1401,6 +1410,7 @@ namespace ReportBuilder.Web.Controllers
             {
                 using (var client = new HttpClient())
                 {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                     var content = new FormUrlEncodedContent(new[]
                     {
                         new KeyValuePair<string, string>("account", settings.AccountApiToken),
@@ -1429,6 +1439,7 @@ namespace ReportBuilder.Web.Controllers
             {
                 using (var client = new HttpClient())
                 {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                     var listUrl = settings.ApiUrl + "/ReportApi/GetDataDrivenQueries"
                         + "?account=" + settings.AccountApiToken
                         + "&dataConnect=" + settings.DataConnectApiToken
@@ -1538,6 +1549,7 @@ namespace ReportBuilder.Web.Controllers
             {
                 using (var client = new HttpClient())
                 {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                     var url = settings.ApiUrl + "/ReportApi/GetDataDrivenQuerySql"
                         + "?account=" + settings.AccountApiToken
                         + "&dataConnect=" + settings.DataConnectApiToken
@@ -1653,6 +1665,7 @@ namespace ReportBuilder.Web.Controllers
                 // Only a Workspace of this account, so the app can't be pointed at something else
                 using (var client = new HttpClient())
                 {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                     var response = await client.GetAsync($"{settings.ApiUrl}/ReportApi/GetDataConnectKey?account={Uri.EscapeDataString(settings.AccountApiToken ?? "")}&dataConnect={Uri.EscapeDataString(dataConnect)}");
                     if (!response.IsSuccessStatusCode) return Ok(new { success = false, message = "That Workspace was not found in your account" });
                 }
@@ -2417,6 +2430,7 @@ namespace ReportBuilder.Web.Controllers
             {
                 using (var client = new HttpClient())
                 {
+                    client.DefaultRequestHeaders.TryAddWithoutValidation(DotNetReportAppMode.VersionHeader, DotNetReportAppMode.VersionHeaderValue);
                     var content = new FormUrlEncodedContent(new[]
                     {
                         new KeyValuePair<string, string>("account", settings.AccountApiToken),
