@@ -216,6 +216,71 @@ function downloadJson(content, fileName, contentType) {
     window.URL.revokeObjectURL(url);
 }
    // knockout binding extenders
+ko.bindingHandlers.drSidePanel = {
+    init: function (element, valueAccessor) {
+        if ($(element).closest('.modal').length) return;
+        var opts = valueAccessor();
+        var open = ko.isObservable(opts) ? opts : opts.open;
+        var anchor = document.createElement('span');
+        anchor.style.display = 'none';
+        element.parentNode.insertBefore(anchor, element);
+        var backdrop = null, timer = null, disposed = false;
+        var close = function () { open(false); };
+        var onKey = function (e) {
+            if (e.key === 'Escape' && !document.querySelector('.modal.show')) close();
+        };
+        var unlock = function () {
+            if (document.querySelector('.dr-side-panel.open')) return;
+            document.documentElement.classList.remove('dr-side-lock');
+            document.body.classList.remove('dr-side-lock');
+        };
+        var show = function () {
+            clearTimeout(timer);
+            if (!backdrop) {
+                backdrop = document.createElement('div');
+                backdrop.className = 'dr-side-backdrop' + (opts.light ? ' dr-side-light' : '');
+                backdrop.addEventListener('click', close);
+            }
+            document.body.appendChild(backdrop);
+            document.body.appendChild(element);
+            element.classList.add('dr-side-panel');
+            if (opts.wide) element.classList.add('dr-side-wide');
+            document.documentElement.classList.add('dr-side-lock');
+            document.body.classList.add('dr-side-lock');
+            document.addEventListener('keydown', onKey);
+            void element.offsetWidth;
+            element.classList.add('open');
+            backdrop.classList.add('open');
+        };
+        var restore = function () {
+            element.classList.remove('dr-side-panel', 'dr-side-wide', 'open');
+            if (backdrop && backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+            if (anchor.parentNode) anchor.parentNode.insertBefore(element, anchor.nextSibling);
+            unlock();
+        };
+        var hide = function () {
+            document.removeEventListener('keydown', onKey);
+            if (!element.classList.contains('dr-side-panel')) return;
+            element.classList.remove('open');
+            if (backdrop) backdrop.classList.remove('open');
+            unlock();
+            timer = setTimeout(function () { if (!open() && !disposed) restore(); }, 300);
+        };
+        var sub = open.subscribe(function (v) { v ? show() : hide(); });
+        if (open()) show();
+        ko.utils.domNodeDisposal.addDisposeCallback(anchor, function () {
+            disposed = true;
+            clearTimeout(timer);
+            sub.dispose();
+            document.removeEventListener('keydown', onKey);
+            if (backdrop && backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+            if (element.parentNode && element.parentNode !== anchor.parentNode) ko.removeNode(element);
+            open(false);
+            unlock();
+        });
+    }
+};
+
 ko.bindingHandlers.stopBindings = {
     init: function () {
         return { controlsDescendantBindings: true };

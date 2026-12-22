@@ -11562,6 +11562,7 @@ var reportViewModel = function (options) {
 	});
 	self.showSettings = ko.observable(false);
 	self.showTableSettings = ko.observable(false);
+	self.flyFilterPanelOpen = ko.observable(false);
 	self.clearTableSettings = function (data, event) {
 		self.tableSettings().headerBackColor=null;
 		self.tableSettings().headerFontColor=null;
@@ -15565,6 +15566,7 @@ var dashboardViewModel = function (options) {
 	self.selectedStyle = ko.observable('default');
 	self.DontExecuteOnRun = ko.observable(false);
 	self.isDashboardFilters = true; 
+	self.flyFilterPanelOpen = ko.observable(false);
 	self.searchReports = ko.observable('');
 	self.arrangeDashboard = ko.observable(false);
 	self.ReportResult = ko.observable({

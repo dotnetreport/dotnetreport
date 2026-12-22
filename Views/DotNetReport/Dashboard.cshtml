@@ -427,7 +427,7 @@
     </div>
 </script>
 
-<div class="modal modal-fullscreen" id="add-dashboard-modal" tabindex="-1" aria-labelledby="add-dashboard-modal-label" aria-hidden="true">
+<div class="modal fade dr-side-modal dr-side-wide" id="add-dashboard-modal" tabindex="-1" aria-labelledby="add-dashboard-modal-label" aria-hidden="true">
     <div class="modal-dialog" role="document">
         <div class="modal-content" data-bind="with: dashboard">
             <div class="modal-header">
@@ -519,7 +519,7 @@
     </div>
 </div>
 
-<div class="modal" id="manage-access-modal" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="manage-access-modal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog manage-access-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
@@ -631,7 +631,7 @@
                     <a class="btn btn-link" data-bind="visible: CanEdit() && CanSaveReports() && isDirty(), click: SaveWithoutRun">
                         <span class="fa fa-save"></span>
                     </a>
-                    <a class="btn btn-link" data-bind="visible:ReportType() != 'Single',click: toggleExpand"><span class="fa" data-bind="css: {'fa-expand': !isExpanded(), 'fa-minus': isExpanded() }, visible: ReportType() != 'Single' && !noDashboardBorders()"></span></a>
+                    <a class="btn btn-link dr-widget-expand" title="Expand" data-bind="visible: ReportType() != 'Single', click: toggleExpand, attr: { title: isExpanded() ? 'Restore' : 'Expand' }"><span class="fa" data-bind="css: {'fa-expand': !isExpanded(), 'fa-minus': isExpanded() }"></span></a>
                 </div>
                 <div data-bind="visible: $parent.arrangeDashboard">
                     <div class="pull-right" data-bind="if: ReportType()!='Single' && ReportType()!='Html' && CanEdit()">
@@ -686,7 +686,7 @@
 </div>
 
 <!-- Field Options Modal -->
-<div class="modal" id="fieldOptionsModal" tabindex="-1" role="dialog" aria-hidden="true" data-bind="with: selectedReport">
+<div class="modal fade dr-side-modal" id="fieldOptionsModal" tabindex="-1" role="dialog" aria-hidden="true" data-bind="with: selectedReport">
     <div data-bind="template: {name: 'report-field-options', data: $data}"></div>
 </div>
 
@@ -717,7 +717,7 @@
     <div data-bind="template: { name: 'pdf-options-template', data: $data  }"></div>
 </div>
 <!-- Schedule Dashboard Modal -->
-<div class="modal" id="modal-schedule-dashboard" tabindex="-1" aria-labelledby="scheduleDashboardModalLabel" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="modal-schedule-dashboard" tabindex="-1" aria-labelledby="scheduleDashboardModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content" data-bind="with: scheduleDashboardModal">
             <div class="modal-header">

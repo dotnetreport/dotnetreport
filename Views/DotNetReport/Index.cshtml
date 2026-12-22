@@ -1056,10 +1056,14 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                             <div>
                                                 <div data-bind="if: EditFiltersOnReport">
                                                     <div class="dr-filter-bar">
-                                                        <button type="button" class="dr-filter-toggle" data-bs-toggle="collapse" data-bs-target="#filter-panel" aria-expanded="false">
+                                                        <button type="button" class="dr-filter-toggle" data-bind="click: function () { flyFilterPanelOpen(true); }">
                                                             <i class="fa fa-filter"></i> Filters <i class="fa fa-chevron-down dr-filter-chevron"></i>
                                                         </button>
-                                                        <div id="filter-panel" class="card-body collapse dr-filter-bar-body">
+                                                        <div id="filter-panel" class="card-body collapse dr-filter-bar-body" data-bind="drSidePanel: { open: flyFilterPanelOpen, wide: true, light: true }">
+                                                            <div class="dr-side-head dr-side-only">
+                                                                <h5 class="dr-side-title"><i class="fa fa-filter"></i> Filters</h5>
+                                                                <button type="button" class="btn-close" aria-label="Close" data-bind="click: function () { flyFilterPanelOpen(false); }"></button>
+                                                            </div>
                                                             <div class="dr-filter-source" data-bind="visible: userIdForFilter && usingUserFilters() !== null">
                                                                 <span data-bind="text: usingUserFilters() ? 'Showing your saved filters' : 'Showing the report\'s filters'"></span>
                                                                 <!-- ko if: usingUserFilters -->
@@ -1076,7 +1080,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                                                     <div data-bind="template: {name: 'filter-group'}" class="col-md-12"></div>
                                                                 </div>
                                                             </div>
-                                                            <button class="btn btn-primary btn-sm mt-2" data-bind="click: SaveFilterAndRunReport">Update Filters</button>
+                                                            <button class="btn btn-primary btn-sm mt-2" data-bind="click: function () { if (validateReport()) flyFilterPanelOpen(false); SaveFilterAndRunReport(); }">Update Filters</button>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -1146,7 +1150,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
 </div>
 
 <!-- Field Options Modal -->
-<div class="modal" id="fieldOptionsModal" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="fieldOptionsModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div data-bind="template: {name: 'report-field-options', data: $data}"></div>
 </div>
 
@@ -1156,7 +1160,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
 </div>
 
 <!-- Folder Edit Modal -->
-<div class="modal" id="manage-access-modal" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="manage-access-modal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog manage-access-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
@@ -1174,7 +1178,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
     </div>
 </div>
 
-<div class="modal" id="folderModal" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="folderModal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog" data-bind="css: {'modal-lg': adminMode}">
         <div class="modal-content" data-bind="with: ManageFolder">
             <div class="modal-header">
@@ -1202,11 +1206,10 @@ Its Recommended you use it as is, and only change styling as needed to match you
                     </div>
                 </div>
                 <div data-bind="visible: $root.adminMode" class="form-group">
-                    <div class="form-check">
-                        <input type="checkbox" class="form-check-input" id="showAdminOnly" data-bind="checked: ShowAdminOnly">
-                        <label class="form-check-label" for="showAdminOnly">
-                            Show Admin Only (Only visible when Admin Mode is ON)
-                        </label>
+                    <div class="form-check form-switch mt-2">
+                        <input type="checkbox" class="form-check-input" role="switch" id="showAdminOnly" data-bind="checked: ShowAdminOnly">
+                        <label class="form-check-label" for="showAdminOnly">Admins only</label>
+                        <div class="form-text mt-0">Hide this folder from everyone except admins. It only shows when Admin Mode is on.</div>
                     </div>
                 </div>
                 <br />
@@ -1223,7 +1226,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
 </div>
 
 <!-- Import Json File Modal -->
-<div class="modal" id="uploadFileModal" tabindex="-1" aria-labelledby="uploadFileModalLabel" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="uploadFileModal" tabindex="-1" aria-labelledby="uploadFileModalLabel" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content" data-bind="with: ManageJsonFile">
             <div class="modal-header">
@@ -1281,7 +1284,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
 </div>
 
 <!-- Schedule Report Modal -->
-<div class="modal" id="modal-schedule-report" tabindex="-1" aria-labelledby="scheduleReportModalLabel" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="modal-schedule-report" tabindex="-1" aria-labelledby="scheduleReportModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content" data-bind="with: scheduleReportModal">
             <div class="modal-header">
