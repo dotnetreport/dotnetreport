@@ -19,21 +19,27 @@
             <img src="~/img/report-logo.png" alt=".Net Report Builder" style="width: 140px;" />
         </a>
         <div class="collapse navbar-collapse justify-content-end" id="navbarNavDropdown">
+            @{
+                var navPath = (Context.Request.Path.Value ?? "").ToLower();
+                var navSettings = navPath.StartsWith("/dotnetsetup");
+            }
             <ul class="navbar-nav ml-auto">
-                <li class="nav-item">
-                    <a class="nav-link" href="/DotnetReport/Dashboard"><i class="fa fa-dashboard"></i> Dashboards</a>
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle@(navSettings ? "" : " active")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fa fa-bar-chart"></i> Analytics</a>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="/DotnetReport/Dashboard"><i class="fa fa-dashboard fa-fw me-1"></i> Dashboards</a></li>
+                        <li><a class="dropdown-item" href="/DotnetReport"><i class="fa fa-bar-chart fa-fw me-1"></i> Reports</a></li>
+                    </ul>
                 </li>
-                <li class="nav-item">
-                    <a class="nav-link" href="/DotnetReport"><i class="fa fa-bar-chart"></i> Reports</a>
-                </li>
-                @if (ViewBag.ShowUsersPage == true)
-                {
-                    <li class="nav-item">
-                        <a class="nav-link" href="/DotnetSetup/Users"><i class="fa fa-users"></i> Users &amp; Access</a>
-                    </li>
-                }
-                <li class="nav-item">
-                    <a class="nav-link" href="/DotnetSetup"><i class="fa fa-gear"></i> Setup</a>
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle@(navSettings ? " active" : "")" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false"><i class="fa fa-gear"></i> Settings</a>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="/DotnetSetup"><i class="fa fa-database fa-fw me-1"></i> Data Setup</a></li>
+                        @if (ViewBag.ShowUsersPage == true)
+                        {
+                            <li><a class="dropdown-item" href="/DotnetSetup/Users"><i class="fa fa-users fa-fw me-1"></i> Users &amp; Access</a></li>
+                        }
+                    </ul>
                 </li>
             </ul>
         </div>
