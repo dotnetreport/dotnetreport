@@ -16303,7 +16303,7 @@ var dashboardViewModel = function (options) {
 
 		grid.removeAll(false);
 
-		const gridItems = document.querySelectorAll('.grid-stack-item');
+		const gridItems = grid.el.querySelectorAll(':scope > .grid-stack-item');
 		let i = 0;
 
 		gridItems.forEach(item => {
@@ -16795,6 +16795,10 @@ var dashboardViewModel = function (options) {
 	var initPreviewGrid = function () {
 		var el = document.querySelector('#dash-live-preview .grid-stack');
 		if (!el || typeof GridStack === 'undefined') return;
+		if (window.ResizeObserver && el.parentElement && !el.parentElement._drScaleObserver) {
+			el.parentElement._drScaleObserver = new ResizeObserver(_.debounce(scalePreview, 100));
+			el.parentElement._drScaleObserver.observe(el.parentElement);
+		}
 		if (!previewGrid || previewGrid.el !== el) {
 			previewGrid = GridStack.init({ column: 12, cellHeight: 60, margin: 10, resizable: { handles: 'se, sw, ne, nw, n, e, s, w' } }, el);
 			previewGrid.on('change', function (event, items) {
