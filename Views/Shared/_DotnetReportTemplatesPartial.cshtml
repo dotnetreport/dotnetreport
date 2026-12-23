@@ -1589,10 +1589,11 @@
 </script>
 
 <script type="text/html" id="report-link-edit">
-    <div class="modal-dialog" style="max-width: 750px;">
+    <div class="modal-dialog modal-lg">
         <div class="modal-content" data-bind="with: editLinkField">
             <div class="modal-header">
                 <h5 class="modal-title">Setup Link Field</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body needs-validation" data-bind="with: linkFieldItem">
                 <div class="form-group row">
@@ -4502,7 +4503,7 @@
 </script>
 
 <!-- Configure Joins Modal -->
-<div class="modal" id="weightedmodal-configure-joins" tabindex="-1" role="dialog" aria-hidden="true" data-bind="with: selectedReport">
+<div class="modal fade dr-side-modal dr-side-wide" id="weightedmodal-configure-joins" tabindex="-1" role="dialog" aria-hidden="true" data-bind="with: selectedReport">
     <div class="modal-dialog modal-lg ">
         <div class="modal-content">
             <div class="modal-header">
