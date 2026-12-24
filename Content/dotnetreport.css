@@ -3151,6 +3151,11 @@ body:has(.modal.dr-side-modal.show) > .modal-backdrop {
         min-width: min(640px, 100%);
     }
 
+    .dr-side-panel.dr-side-wide.dr-side-xwide {
+        width: 70vw !important;
+        min-width: min(900px, 100%);
+    }
+
     .dr-side-panel.open {
         transform: none;
         visibility: visible;
@@ -3183,6 +3188,23 @@ body:has(.modal.dr-side-modal.show) > .modal-backdrop {
         flex: 1;
         min-width: 0;
     }
+
+.dr-side-foot {
+    align-items: center;
+    justify-content: flex-end;
+    gap: .5rem;
+    margin: 1rem -1.25rem -1rem;
+    padding: .75rem 1.25rem;
+    border-top: 1px solid var(--bs-border-color, #dee2e6);
+    position: sticky;
+    bottom: -1rem;
+    background: #fff;
+    z-index: 2;
+}
+
+.dr-side-panel > .report-header-designer {
+    min-height: calc(100vh - 10.5rem);
+}
 
 .dr-side-panel.chart-settings-panel > .d-flex:first-child,
 .dr-side-panel.kpi-settings-panel > .d-flex:first-child {
@@ -3219,7 +3241,8 @@ body.dr-side-lock .ui-datepicker {
     .modal.dr-side-modal .modal-dialog,
     .modal.dr-side-modal.dr-side-wide .modal-dialog,
     .dr-side-panel,
-    .dr-side-panel.dr-side-wide {
+    .dr-side-panel.dr-side-wide,
+    .dr-side-panel.dr-side-wide.dr-side-xwide {
         width: 100% !important;
         min-width: 0;
     }

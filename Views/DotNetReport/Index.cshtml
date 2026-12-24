@@ -148,14 +148,41 @@ Its Recommended you use it as is, and only change styling as needed to match you
                 </nav>
             </div>
             <div class="card-body">
-                <div data-bind="visible: designingHeader, with: headerDesigner" style="display: none;" class="overflow-auto">
-                    <div class="report-header-designer">
-                        <div class="d-flex align-items-center flex-wrap mb-3">
-                            <h6 class="mb-0 me-2"><i class="fa fa-window-maximize text-primary"></i> Report Headers</h6>
-                            <span class="text-muted small">A client (or Global) can have several named headers. The one marked <b>Default</b> is used when a report doesn't pick one.</span>
+                <div data-bind="visible: designingHeader, drSidePanel: { open: headerPanelOpen, wide: true, light: true }" style="display: none;" class="p-3 dr-side-xwide">
+                    <div class="dr-side-head dr-side-only">
+                        <h5 class="dr-side-title"><i class="fa fa-window-maximize text-muted me-2"></i>Report Headers</h5>
+                        <button type="button" class="btn-close" aria-label="Close" data-bind="click: closeHeaderDesigner"></button>
+                    </div>
+                    <div class="report-header-designer" data-bind="with: headerDesigner">
+                        <div class="mb-3">
+                            <span class="text-muted small">You can design more than one header for Global or for each <span data-bind="text: scopeLabel()"></span>, then pick which one a report uses in its Header &amp; Footer settings. If a report doesn't pick one, the <b>Default</b> header is used.</span>
                         </div>
 
                         <!-- Overall on/off for report headers -->
+                        <div class="dr-scope-picker d-flex align-items-center gap-2 mb-3 p-2 border rounded bg-light" data-bind="visible: !isTenantScoped()">
+                            <span class="dr-share-avatar"><i class="fa" data-bind="css: headerClientId() ? 'fa-building' : 'fa-globe'"></i></span>
+                            <div class="flex-grow-1" style="min-width: 0;">
+                                <div class="small text-muted" data-bind="text: 'Headers for'"></div>
+                                <div class="fw-semibold text-truncate" data-bind="text: scopeText"></div>
+                            </div>
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" data-bind="click: openScope">
+                                    <i class="fa fa-exchange"></i> <span data-bind="text: 'Choose a different ' + scopeLabel()"></span>
+                                </button>
+                                <div class="dropdown-menu dropdown-menu-end p-2 shadow" style="width: 340px;">
+                                    <input type="text" class="form-control form-control-sm mb-2" autocomplete="off" data-bind="textInput: scopeSearch, event: { keydown: scopeKeydown }, attr: { placeholder: 'Search, or type a ' + scopeLabel() + ' not in the list' }" />
+                                    <div style="max-height: 260px; overflow-y: auto;" data-bind="foreach: scopeChoices">
+                                        <button type="button" class="dropdown-item d-flex align-items-center gap-2 rounded" data-bind="click: $parent.pickScope, css: { active: current }">
+                                            <i class="fa fa-fw text-muted" data-bind="css: custom ? 'fa-plus' : (id ? 'fa-building' : 'fa-globe')"></i>
+                                            <span class="text-truncate" data-bind="text: custom ? 'Use \u201c' + text + '\u201d' : text"></span>
+                                            <span class="small text-muted text-truncate" data-bind="visible: showId, text: id"></span>
+                                            <span class="ms-auto small text-nowrap" data-bind="visible: !current, css: hasItems ? 'text-success' : 'text-muted', text: custom ? '' : (hasItems ? 'Has header' : 'None yet')"></span>
+                                            <i class="fa fa-check ms-auto" data-bind="visible: current"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <div class="form-check form-switch mb-2">
                             <input class="form-check-input" type="checkbox" id="rptHeaderUse" data-bind="checked: UseReportHeader">
                             <label class="form-check-label" for="rptHeaderUse">Use report headers <span class="text-muted small">(uncheck to stop applying headers in reports)</span></label>
@@ -163,9 +190,8 @@ Its Recommended you use it as is, and only change styling as needed to match you
 
                         <!-- Off state (use `if` so .d-flex !important can't override a hidden state) -->
                         <div data-bind="if: !UseReportHeader()">
-                            <div class="alert alert-secondary d-flex align-items-center justify-content-between py-2">
+                            <div class="alert alert-secondary py-2">
                                 <span><i class="fa fa-eye-slash"></i> Report headers are turned off and won't be applied in reports.</span>
-                                <button class="btn btn-primary btn-sm" data-bind="click: saveHtmlHeader"><i class="fa fa-save"></i> Save</button>
                             </div>
                         </div>
 
@@ -173,15 +199,6 @@ Its Recommended you use it as is, and only change styling as needed to match you
                         <div data-bind="visible: UseReportHeader">
                         <!-- Selection toolbar -->
                         <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
-                            <div data-bind="visible: clientListIds().length > 0">
-                                <label class="form-label small text-muted mb-1">Client scope</label>
-                                <select class="form-select form-select-sm" style="min-width: 200px;"
-                                        data-bind="options: clientListIds,
-                                            value: selectedHeaderClientId,
-                                            optionsCaption: 'Global (all clients)',
-                                            event: { change: function () { loadHeadersList(); } }">
-                                </select>
-                            </div>
                             <div>
                                 <label class="form-label small text-muted mb-1">Header</label>
                                 <select class="form-select form-select-sm" style="min-width: 240px;"
@@ -206,7 +223,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                 </div>
                                 <div class="form-check mb-0">
                                     <input class="form-check-input" type="checkbox" id="rptHeaderDefault" data-bind="checked: isDefault">
-                                    <label class="form-check-label small" for="rptHeaderDefault">Default for this scope</label>
+                                    <label class="form-check-label small" for="rptHeaderDefault" data-bind="text: 'Default for ' + (headerClientId() ? scopeText() : 'Global')"></label>
                                 </div>
                             </div>
                             <div class="card-body p-2">
@@ -231,32 +248,49 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                 </div>
                                 <textarea id="report-header-editor"></textarea>
                             </div>
-                            <div class="card-footer bg-white d-flex align-items-center flex-wrap gap-2 py-2">
-                                <button type="button" class="btn btn-sm btn-link text-decoration-none px-0" data-bind="visible: !showClientScope() && !isTenantScoped(), click: function() { showClientScope(true); }">
-                                    <i class="fa fa-user"></i> <span data-bind="text: headerClientId() ? 'Change client (' + headerClientId() + ')' : 'Restrict to a Client Id'"></span>
-                                </button>
-                                <!-- ko if: showClientScope --><div class="input-group input-group-sm" style="max-width: 400px;">
-                                    <span class="input-group-text">Client Id</span>
-                                    <input class="form-control" type="text" placeholder="Blank = Global" data-bind="value: headerClientId, event: { change: function () { applyHeaderScope(); } }">
-                                    <button class="btn btn-outline-secondary" type="button" data-bind="click: cancelHeaderScope" title="Cancel"><i class="fa fa-times"></i></button>
-                                    <span class="input-group-text bg-white" data-bs-toggle="tooltip" data-placement="top" title="Leave blank for a Global header. Changing this switches to that client's headers."><i class="fa fa-question-circle helptip"></i></span>
-                                </div><!-- /ko -->
-                                <button class="btn btn-primary btn-sm ms-auto" data-bind="click: saveHtmlHeader">
-                                    <i class="fa fa-save"></i> Save Header
-                                </button>
-                            </div>
                         </div>
                         </div>
                     </div>
+                    <div class="dr-side-foot dr-side-only">
+                        <button type="button" class="btn btn-light border" data-bind="click: $root.closeHeaderDesigner">Cancel</button>
+                        <button type="button" class="btn btn-primary" data-bind="click: function () { $root.headerDesigner.saveHtmlHeader(); }"><i class="fa fa-save"></i> Save</button>
+                    </div>
                 </div>
-                <div data-bind="visible: designingFooter, with: footerDesigner" style="display: none;" class="overflow-auto">
-                    <div class="report-header-designer">
-                        <div class="d-flex align-items-center flex-wrap mb-3">
-                            <h6 class="mb-0 me-2"><i class="fa fa-window-minimize text-primary"></i> Report Footer</h6>
-                            <span class="text-muted small">One footer per client (or Global), applied to reports where footers are turned on.</span>
+                <div data-bind="visible: designingFooter, drSidePanel: { open: footerPanelOpen, wide: true, light: true }" style="display: none;" class="p-3 dr-side-xwide">
+                    <div class="dr-side-head dr-side-only">
+                        <h5 class="dr-side-title"><i class="fa fa-window-minimize text-muted me-2"></i>Report Footer</h5>
+                        <button type="button" class="btn-close" aria-label="Close" data-bind="click: closeFooterDesigner"></button>
+                    </div>
+                    <div class="report-header-designer" data-bind="with: footerDesigner">
+                        <div class="mb-3">
+                            <span class="text-muted small">Global and each <span data-bind="text: scopeLabel()"></span> have one footer, used in reports that have footers turned on.</span>
                         </div>
 
                         <!-- Overall on/off for report footers -->
+                        <div class="dr-scope-picker d-flex align-items-center gap-2 mb-3 p-2 border rounded bg-light" data-bind="visible: !isTenantScoped()">
+                            <span class="dr-share-avatar"><i class="fa" data-bind="css: footerClientId() ? 'fa-building' : 'fa-globe'"></i></span>
+                            <div class="flex-grow-1" style="min-width: 0;">
+                                <div class="small text-muted" data-bind="text: 'Footer for'"></div>
+                                <div class="fw-semibold text-truncate" data-bind="text: scopeText"></div>
+                            </div>
+                            <div class="dropdown">
+                                <button type="button" class="btn btn-sm btn-outline-primary text-nowrap" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" data-bind="click: openScope">
+                                    <i class="fa fa-exchange"></i> <span data-bind="text: 'Choose a different ' + scopeLabel()"></span>
+                                </button>
+                                <div class="dropdown-menu dropdown-menu-end p-2 shadow" style="width: 340px;">
+                                    <input type="text" class="form-control form-control-sm mb-2" autocomplete="off" data-bind="textInput: scopeSearch, event: { keydown: scopeKeydown }, attr: { placeholder: 'Search, or type a ' + scopeLabel() + ' not in the list' }" />
+                                    <div style="max-height: 260px; overflow-y: auto;" data-bind="foreach: scopeChoices">
+                                        <button type="button" class="dropdown-item d-flex align-items-center gap-2 rounded" data-bind="click: $parent.pickScope, css: { active: current }">
+                                            <i class="fa fa-fw text-muted" data-bind="css: custom ? 'fa-plus' : (id ? 'fa-building' : 'fa-globe')"></i>
+                                            <span class="text-truncate" data-bind="text: custom ? 'Use \u201c' + text + '\u201d' : text"></span>
+                                            <span class="small text-muted text-truncate" data-bind="visible: showId, text: id"></span>
+                                            <span class="ms-auto small text-nowrap" data-bind="visible: !current, css: hasItems ? 'text-success' : 'text-muted', text: custom ? '' : (hasItems ? 'Has footer' : 'None yet')"></span>
+                                            <i class="fa fa-check ms-auto" data-bind="visible: current"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <div class="form-check form-switch mb-2">
                             <input class="form-check-input" type="checkbox" id="rptFooterUse" data-bind="checked: UseReportFooter">
                             <label class="form-check-label" for="rptFooterUse">Use report footers <span class="text-muted small">(uncheck to stop applying footers in reports)</span></label>
@@ -264,26 +298,13 @@ Its Recommended you use it as is, and only change styling as needed to match you
 
                         <!-- Off state (use `if` so .d-flex !important can't override a hidden state) -->
                         <div data-bind="if: !UseReportFooter()">
-                            <div class="alert alert-secondary d-flex align-items-center justify-content-between py-2">
+                            <div class="alert alert-secondary py-2">
                                 <span><i class="fa fa-eye-slash"></i> Report footers are turned off and won't be applied in reports.</span>
-                                <button class="btn btn-primary btn-sm" data-bind="click: saveHtmlFooter"><i class="fa fa-save"></i> Save</button>
                             </div>
                         </div>
 
                         <!-- Designer (hidden when report footers are turned off) -->
                         <div data-bind="visible: UseReportFooter">
-                        <!-- Selection toolbar (footer has one per scope, so just the client scope) -->
-                        <!-- ko if: clientListIds().length > 0 --><div class="d-flex flex-wrap align-items-end gap-2 mb-3">
-                            <div>
-                                <label class="form-label small text-muted mb-1">Client scope</label>
-                                <select class="form-select form-select-sm" style="min-width: 200px;"
-                                        data-bind="options: clientListIds,
-                                            value: selectedFooterClientId,
-                                            optionsCaption: 'Global (all clients)',
-                                            event: { change: function () { loadHtmlFooter(false); } }">
-                                </select>
-                            </div>
-                        </div><!-- /ko -->
 
                         <!-- Editor card -->
                         <div class="card shadow-sm">
@@ -309,25 +330,15 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                 </div>
                                 <textarea id="report-footer-editor"></textarea>
                             </div>
-                            <div class="card-footer bg-white d-flex align-items-center flex-wrap gap-2 py-2">
-                                <button type="button" class="btn btn-sm btn-link text-decoration-none px-0" data-bind="visible: !showClientScope() && !isTenantScoped(), click: function() { showClientScope(true); }">
-                                    <i class="fa fa-user"></i> <span data-bind="text: footerClientId() ? 'Change client (' + footerClientId() + ')' : 'Restrict to a Client Id'"></span>
-                                </button>
-                                <!-- ko if: showClientScope --><div class="input-group input-group-sm" style="max-width: 400px;">
-                                    <span class="input-group-text">Client Id</span>
-                                    <input class="form-control" type="text" placeholder="Blank = Global" data-bind="value: footerClientId, event: { change: function () { applyFooterScope(); } }">
-                                    <button class="btn btn-outline-secondary" type="button" data-bind="click: cancelFooterScope" title="Cancel"><i class="fa fa-times"></i></button>
-                                    <span class="input-group-text bg-white" data-bs-toggle="tooltip" data-placement="top" title="Leave blank for a Global footer. Changing this switches to that client's footer."><i class="fa fa-question-circle helptip"></i></span>
-                                </div><!-- /ko -->
-                                <button class="btn btn-primary btn-sm ms-auto" data-bind="click: saveHtmlFooter">
-                                    <i class="fa fa-save"></i> Save Footer
-                                </button>
-                            </div>
                         </div>
                         </div>
                     </div>
+                    <div class="dr-side-foot dr-side-only">
+                        <button type="button" class="btn btn-light border" data-bind="click: $root.closeFooterDesigner">Cancel</button>
+                        <button type="button" class="btn btn-primary" data-bind="click: function () { $root.footerDesigner.saveHtmlFooter(); }"><i class="fa fa-save"></i> Save</button>
+                    </div>
                 </div>
-                <div data-bind="visible: !designingHeader() && !designingFooter()">
+                <div>
                     <div class="btn-group" style="float: right" role="group">
                         <button type="button" class="btn btn-light" data-bs-toggle="tooltip" title="List View"
                                 data-bind="css: { 'active': layout() === 'list' }, click: toggleLayout">

@@ -1311,9 +1311,13 @@ var manageAccess = function (options) {
     };
     access.shareQuery = ko.observable('');
     access.shareLevel = ko.observable('view');
+    access.shareFocused = ko.observable(false);
+    var shareBlurTimer = null;
+    access.shareFocus = function () { clearTimeout(shareBlurTimer); access.shareFocused(true); return true; };
+    access.shareBlur = function () { shareBlurTimer = setTimeout(function () { access.shareFocused(false); }, 200); return true; };
     access.shareMatches = ko.pureComputed(function () {
         var q = (access.shareQuery() || '').trim().toLowerCase();
-        if (!q) return [];
+        if (!q && !access.shareFocused()) return [];
         var taken = {};
         _.forEach(access.members(), function (m) { taken[m.kind + '|' + m.value] = true; });
         var candidates = _.map(access.users(), function (x) { return { kind: 'user', value: x.value(), text: x.text, category: x.category }; })
@@ -1333,7 +1337,7 @@ var manageAccess = function (options) {
             if (first) access.addMember(first);
             return false;
         }
-        if (e.key === 'Escape') { access.shareQuery(''); return false; }
+        if (e.key === 'Escape') { access.shareQuery(''); access.shareFocused(false); return false; }
         return true;
     };
     var wantRestricted = ko.observable(false);

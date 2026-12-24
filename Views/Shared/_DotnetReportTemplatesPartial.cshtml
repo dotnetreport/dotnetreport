@@ -931,11 +931,11 @@
         <div class="position-relative mb-3">
             <div class="input-group">
                 <span class="input-group-text bg-white"><i class="fa fa-user-plus text-muted"></i></span>
-                <input type="text" class="form-control" placeholder="Add users or roles" autocomplete="off" data-bind="textInput: shareQuery, event: { keydown: shareKeydown }" />
+                <input type="text" class="form-control" placeholder="Add users or roles" autocomplete="off" data-bind="textInput: shareQuery, event: { keydown: shareKeydown, focus: shareFocus, click: shareFocus, blur: shareBlur }" />
                 <select class="form-select dr-share-level-pick" data-bind="options: shareLevels(), optionsText: 'text', optionsValue: 'id', value: shareLevel"></select>
             </div>
             <div class="list-group position-absolute w-100 shadow dr-share-suggest" data-bind="visible: shareMatches().length > 0, foreach: shareMatches">
-                <button type="button" class="list-group-item list-group-item-action d-flex align-items-center" data-bind="click: $parent.addMember">
+                <button type="button" class="list-group-item list-group-item-action d-flex align-items-center" data-bind="click: $parent.addMember, event: { mousedown: function () { return false; } }">
                     <i class="fa me-2 text-muted" data-bind="css: kind === 'role' ? 'fa-users' : 'fa-user'"></i>
                     <span data-bind="text: text"></span>
                     <span class="ms-auto small text-muted" data-bind="text: kind === 'role' ? 'Role' : (category || 'User')"></span>
@@ -1081,7 +1081,7 @@
                         <span class="dr-fly-andor" data-bind="text: flyAndOr()"></span>
                         <!-- /ko -->
                         <input type="checkbox" class="form-check-input mt-0" title="Apply this filter" data-bind="checked: Apply, disable: Field() && Field().forced, event: { change: function () { if (!$parent.DontExecuteOnRun()) $parent.ExecuteReport(); } }" />
-                        <span class="dr-fly-paren" data-bind="visible: $data.flyOpen && flyOpen(), text: $data.flyOpen ? flyOpen() : ''"></span>
+                        <span class="dr-fly-paren" style="flex: 0 0 auto; text-align: right;" data-bind="visible: ($data.flyDepth && flyDepth() > 0) || ($data.flyOpen && flyOpen()), text: $data.flyOpen ? flyOpen() : '', style: { width: ($data.flyDepth ? flyDepth() * 0.5 : 0) + 'em' }"></span>
                         <span class="dr-filter-pill" tabindex="0" title="Click to change this filter" data-bind="click: function () { openFlyEditor($parent.DontExecuteOnRun() ? null : $parent.ExecuteReport); }, css: { 'dr-filter-pill-empty': Apply() && !hasValue(), 'dr-filter-pill-off': !Apply() }">
                             <span class="dr-filter-pill-field" data-bind="text: flyFieldText()"></span>
                             <span class="dr-filter-pill-op" data-bind="text: operatorText()"></span>
@@ -4122,40 +4122,42 @@
     </div>
 </div>
 
-<div class="modal" id="sqlModal" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
+<div class="modal fade dr-side-modal dr-side-wide" id="sqlModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog">
         <div class="modal-content">
-            <div class="modal-header d-flex justify-content-between align-items-center">
-                <h4 class="modal-title">Report Code</h4>
-                <button class="btn btn-outline-secondary btn-sm d-flex align-items-center"
-                        data-bind="click: function(data, event) { copySqlToClipboard(event.target); }">
-                    <i class="fa fa-clipboard"></i>&nbsp;Copy
-                </button>
-                <button type="button" class="btn-close pull-right" data-bs-dismiss="modal" aria-label="Close"></button>
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fa fa-code me-2 text-muted"></i>Report Code</h5>
+                <div class="ms-auto d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-light border text-nowrap d-inline-flex align-items-center gap-1" title="Copy" data-bind="click: function(data, event) { $root.copySqlToClipboard(event.currentTarget); }">
+                        <i class="fa fa-clipboard"></i> Copy
+                    </button>
+                    <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
             </div>
             <div class="modal-body" data-bind="with: ReportResult">
-                <div id="reportSqlCode" style="overflow-x: auto; max-height: 500px; overflow-y: scroll; border: 1px solid; padding: 10px;" class="bg-dark text-light">
-                    <pre><code data-bind="html: ReportSql" style="white-space: pre-wrap;"></code></pre>
+                <div class="dr-sql-code bg-dark text-light rounded p-3" style="overflow: auto;">
+                    <pre class="mb-0"><code data-bind="html: ReportSql" style="white-space: pre-wrap;"></code></pre>
                 </div>
             </div>
         </div>
     </div>
 </div>
 
-<div class="modal" id="sqlDrillDownModal" tabindex="-1" role="dialog" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content" data-bind="with:ChartDrillDownData">
-            <div class="modal-header d-flex justify-content-between align-items-center">
-                <h4 class="modal-title">Drill Down Report Code</h4>
-                <button class="btn btn-outline-secondary btn-sm d-flex align-items-center"
-                        data-bind="click: function(data, event) { copySqlToClipboard(event.target); }">
-                    <i class="fa fa-clipboard"></i>&nbsp;Copy
-                </button>
-                <button type="button" class="btn-close pull-right" data-bs-dismiss="modal" aria-label="Close"></button>
+<div class="modal fade dr-side-modal dr-side-wide" id="sqlDrillDownModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content" data-bind="with: ChartDrillDownData">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fa fa-code me-2 text-muted"></i>Drill Down Report Code</h5>
+                <div class="ms-auto d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-light border text-nowrap d-inline-flex align-items-center gap-1" title="Copy" data-bind="click: function(data, event) { $root.copySqlToClipboard(event.currentTarget); }">
+                        <i class="fa fa-clipboard"></i> Copy
+                    </button>
+                    <button type="button" class="btn-close ms-1" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
             </div>
-            <div class="modal-body" data-bind="with:DrillDownData">
-                <div id="reportSqlCode" style="overflow-x: auto; max-height: 500px; overflow-y: scroll; border: 1px solid; padding: 10px;" class="bg-dark text-light">
-                    <pre><code data-bind="html: ReportSql" style="white-space: pre-wrap;"></code></pre>
+            <div class="modal-body" data-bind="with: DrillDownData">
+                <div class="dr-sql-code bg-dark text-light rounded p-3" style="overflow: auto;">
+                    <pre class="mb-0"><code data-bind="html: ReportSql" style="white-space: pre-wrap;"></code></pre>
                 </div>
             </div>
         </div>

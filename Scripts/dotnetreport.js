@@ -1429,6 +1429,86 @@ function sanitizeSummernoteHtml(html) {
 	return $tmp.html();
 }
 
+function confirmDiscardChanges(designer, proceed) {
+	if (!designer.isDirty || !designer.isDirty()) { proceed(); return; }
+	bootbox.confirm({
+		title: 'Discard changes?',
+		message: 'You have unsaved changes. Do you want to continue without saving?',
+		buttons: { cancel: { label: 'Keep editing' }, confirm: { label: 'Discard changes', className: 'btn-danger' } },
+		callback: function (ok) { if (ok) proceed(); }
+	});
+}
+
+function addDirtyTracking(designer, editorSelector, getState) {
+	var snapshot = null;
+	var editorCode = function () {
+		var code = '';
+		try { code = $(editorSelector).summernote('code') || ''; } catch (e) { code = ''; }
+		return code.replace(/<p><br><\/p>/g, '').trim();
+	};
+	var state = function () { return JSON.stringify(getState().concat([editorCode()])); };
+	designer.takeSnapshot = function () { snapshot = state(); };
+	designer.isDirty = function () { return snapshot !== null && state() !== snapshot; };
+}
+
+function addClientScopePicker(designer, options, scopeId, applyScope) {
+	designer.scopeSearch = ko.observable('');
+	designer.scopeLabel = function () { return options.clientIdLabel ? options.clientIdLabel() : 'Client Id'; };
+	var known = function () {
+		var list = options.clientIdOptions ? options.clientIdOptions() : [];
+		var byId = {};
+		var result = [];
+		_.forEach(list, function (c) { if (c && c.id && !byId[c.id]) { byId[c.id] = true; result.push({ id: c.id, text: c.text || c.id }); } });
+		_.forEach(designer.clientListIds() || [], function (id) { if (id && !byId[id]) { byId[id] = true; result.push({ id: id, text: id }); } });
+		var cur = scopeId() || '';
+		if (cur && !byId[cur]) result.push({ id: cur, text: cur });
+		return result;
+	};
+	designer.scopeName = function (id) {
+		if (!id) return 'Global (all clients)';
+		var m = _.find(known(), function (c) { return c.id == id; });
+		return m ? m.text : id;
+	};
+	designer.scopeText = ko.pureComputed(function () { return designer.scopeName(scopeId()); });
+	designer.scopeChoices = ko.pureComputed(function () {
+		var q = (designer.scopeSearch() || '').trim();
+		var ql = q.toLowerCase();
+		var used = designer.clientListIds() || [];
+		var cur = scopeId() || '';
+		var all = [{ id: '', text: 'Global (all clients)' }].concat(known());
+		var matches = _.filter(all, function (c) {
+			return !ql || String(c.text).toLowerCase().indexOf(ql) >= 0 || String(c.id).toLowerCase().indexOf(ql) >= 0;
+		});
+		var choices = _.map(matches, function (c) {
+			return { id: c.id, text: c.text, showId: c.id && c.text != c.id, hasItems: !c.id || used.indexOf(c.id) >= 0, current: c.id === cur, custom: false };
+		});
+		if (q && !_.some(all, function (c) { return String(c.id).toLowerCase() === ql; })) {
+			choices.push({ id: q, text: q, showId: false, hasItems: false, current: false, custom: true });
+		}
+		return choices;
+	});
+	designer.openScope = function () {
+		designer.scopeSearch('');
+		return true;
+	};
+	designer.pickScope = function (choice, e) {
+		var toggle = e && e.target && e.target.closest('.dropdown') ? e.target.closest('.dropdown').querySelector('[data-bs-toggle="dropdown"]') : null;
+		if (toggle && window.bootstrap) bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
+		designer.scopeSearch('');
+		if ((choice.id || '') === (scopeId() || '')) return;
+		confirmDiscardChanges(designer, function () { applyScope(choice.id || ''); });
+	};
+	designer.scopeKeydown = function (data, e) {
+		if (e.key === 'Enter') {
+			e.preventDefault();
+			var first = designer.scopeChoices()[0];
+			if (first) designer.pickScope(first, e);
+			return false;
+		}
+		return true;
+	};
+}
+
 var headerDesigner = function (options) {
 	var self = this;
 	self.UseReportHeader = ko.observable(options.useReportHeader === true ? true : false);
@@ -1584,6 +1664,7 @@ var headerDesigner = function (options) {
 		self.loadedHeaderClientId = self.headerClientId() || '';
 		self.showClientScope(false);
 		$('#report-header-editor').summernote('code', '');
+		self.takeSnapshot();
 	};
 
 	self.loadHeaderById = function () {
@@ -1606,6 +1687,7 @@ var headerDesigner = function (options) {
 			self.showClientScope(false);
 			self.headerHtml(decodeURIComponent(result.headerJson || ''));
 			$('#report-header-editor').summernote('code', decodeURIComponent(result.headerJson || '') || '');
+			self.takeSnapshot();
 		});
 	};
 
@@ -1641,7 +1723,7 @@ var headerDesigner = function (options) {
 		var dup = self.headersList().filter(function (h) {
 			return h.id > 0 && h.id !== saveId && (h.name || '').trim().toLowerCase() === name.toLowerCase();
 		});
-		if (dup.length) { toastr.warning('A header named "' + name + '" already exists for this client/global scope. Please choose a unique name.'); return; }
+		if (dup.length) { toastr.warning('A header named "' + name + '" already exists for ' + (self.headerClientId() ? self.scopeText() : 'Global') + '. Please choose a unique name.'); return; }
 
 		var htmlContent = $('#report-header-editor').summernote('code');
 		var data = encodeURIComponent(htmlContent);
@@ -1682,6 +1764,16 @@ var headerDesigner = function (options) {
 	self.selectedHeaderClientId.subscribe(function (newValue) {
 		self.headerClientId(newValue);
 	})
+
+	addDirtyTracking(self, '#report-header-editor', function () {
+		return [self.headerName() || '', !!self.isDefault(), !!self.IncludeOnEveryPage(), !!self.UseReportHeader(), self.headerClientId() || ''];
+	});
+
+	addClientScopePicker(self, options, self.headerClientId, function (id) {
+		self.headerClientId(id);
+		self.selectedHeaderClientId(id);
+		self.loadHeadersList();
+	});
 
 	// Runtime rendering: resolve the header this report should show (chosen -> client default -> global default).
 	self.loadHtmlHeader = function (editing) {
@@ -1797,6 +1889,7 @@ var footerDesigner = function (options) {
 			if (result.d) { result = result.d; }
 			if (result.result) { result = result.result; }
 			toastr.success('Report Footer changes saved');
+			self.takeSnapshot();
 			var selectedId = self.footerClientId();
 			if (selectedId && self.clientListIds().indexOf(selectedId) < 0) {
 				self.clientListIds.push(selectedId);
@@ -1810,6 +1903,16 @@ var footerDesigner = function (options) {
 	self.selectedFooterClientId.subscribe(function (newValue) {
 		self.footerClientId(newValue);
 	})
+
+	addDirtyTracking(self, '#report-footer-editor', function () {
+		return [!!self.IncludeOnEveryPage(), !!self.UseReportFooter(), self.footerClientId() || ''];
+	});
+
+	addClientScopePicker(self, options, self.footerClientId, function (id) {
+		self.footerClientId(id);
+		self.selectedFooterClientId(id);
+		self.loadHtmlFooter(false);
+	});
 
 	// Switches the footer's client scope to whatever is in the box (blank = Global) and reloads it.
 	self.applyFooterScope = function () {
@@ -1850,6 +1953,7 @@ var footerDesigner = function (options) {
 			self.loadedFooterClientId = self.footerClientId() || '';
 			self.showClientScope(false);
 			$('#report-footer-editor').summernote('code', decodeURIComponent(result.footerJson || '') || '');
+			self.takeSnapshot();
 		});
 	}
 }
@@ -3067,6 +3171,8 @@ var reportViewModel = function (options) {
 		apiUrl: options.apiUrl,
 		isExpanded: self.isExpanded,
 		isAdmin: function () { return self.adminMode(); },
+		clientIdOptions: function () { return self.clientIdOptions ? self.clientIdOptions() : []; },
+		clientIdLabel: function () { return self.clientIdLabelText ? self.clientIdLabelText() : 'Client Id'; },
 		userClientId: options.userSettings ? options.userSettings.clientId : ''
 	});
 	self.designingFooter = ko.observable(false);
@@ -3074,6 +3180,8 @@ var reportViewModel = function (options) {
 		apiUrl: options.apiUrl,
 		isExpanded: self.isExpanded,
 		isAdmin: function () { return self.adminMode(); },
+		clientIdOptions: function () { return self.clientIdOptions ? self.clientIdOptions() : []; },
+		clientIdLabel: function () { return self.clientIdLabelText ? self.clientIdLabelText() : 'Client Id'; },
 		userClientId: options.userSettings ? options.userSettings.clientId : ''
 	});
 	self.dateFormatMappings = {
@@ -3085,6 +3193,21 @@ var reportViewModel = function (options) {
 		'Spanish': 'dd/mm/yy',
 		'Chinese': 'yy/mm/dd'
 	};
+
+	self.closeHeaderDesigner = function () {
+		confirmDiscardChanges(self.headerDesigner, function () { self.designingHeader(false); });
+	};
+	self.closeFooterDesigner = function () {
+		confirmDiscardChanges(self.footerDesigner, function () { self.designingFooter(false); });
+	};
+	self.headerPanelOpen = ko.pureComputed({
+		read: function () { return self.designingHeader(); },
+		write: function (v) { if (v) self.designingHeader(true); else self.closeHeaderDesigner(); }
+	});
+	self.footerPanelOpen = ko.pureComputed({
+		read: function () { return self.designingFooter(); },
+		write: function (v) { if (v) self.designingFooter(true); else self.closeFooterDesigner(); }
+	});
 
 	self.initHeaderDesigner = function (executeMode) {
 		self.designingFooter(false);
@@ -5533,10 +5656,12 @@ var reportViewModel = function (options) {
 		var flyfilters = [];
 
 		// And/Or before each filter and brackets around groups, so the filter bar reads like the designer
-		var addFly = function (x, andOr) {
+		var addFly = function (x, andOr, depth) {
 			x.flyAndOr = x.flyAndOr || ko.observable('');
 			x.flyOpen = x.flyOpen || ko.observable('');
 			x.flyClose = x.flyClose || ko.observable('');
+			x.flyDepth = x.flyDepth || ko.observable(0);
+			x.flyDepth(depth || 0);
 			x.flyAndOr(flyfilters.length ? (andOr || 'And') : '');
 			x.flyOpen('');
 			x.flyClose('');
@@ -5547,7 +5672,7 @@ var reportViewModel = function (options) {
 				var start = flyfilters.length;
 				_.forEach(g.Filters(), function (x) {
 					// first filter shown from a group is joined by the group's And/Or
-					if (x.Field()?.filterOnFly()) addFly(x, ko.unwrap(depth > 0 && flyfilters.length == start ? g.AndOr : x.AndOr));
+					if (x.Field()?.filterOnFly()) addFly(x, ko.unwrap(depth > 0 && flyfilters.length == start ? g.AndOr : x.AndOr), depth);
 				});
 				collect(g.FilterGroups(), depth + 1);
 				if (depth > 0 && flyfilters.length > start) {
@@ -8899,11 +9024,12 @@ var reportViewModel = function (options) {
 	};
 
 	self.copySqlToClipboard = function (button) {
-		var sqlText = document.getElementById('reportSqlCode').innerText;
+		var codeEl = button && button.closest ? button.closest('.modal-content').querySelector('.dr-sql-code') : null;
+		var sqlText = (codeEl || document.querySelector('.dr-sql-code')).innerText;
 		if (!navigator || !navigator.clipboard) return;
 		navigator.clipboard.writeText(sqlText).then(function () {
 			var originalText = button.innerHTML;
-			button.innerHTML = '<i class="bi bi-check-lg"></i> Copied!';
+			button.innerHTML = '<i class="fa fa-check"></i> Copied';
 			setTimeout(function () {
 				button.innerHTML = originalText;
 			}, 2000);
