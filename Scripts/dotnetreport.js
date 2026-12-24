@@ -2918,7 +2918,7 @@ var reportViewModel = function (options) {
 		if (self._suppressReportChanged || self._suppressLinkedNavRun || self.executingReport || self.isExporting) return;
 		if (self.ReportMode() && self.ReportMode().indexOf('export-') == 0) return;
 		self.isDirty(true);
-		if (self.activeDesign()) {
+		if (self.activeDesign() && self.isModalOpen()) {
 			if (self.activeDesignRunning) return;
 			if (self._reportChangedTimer) clearTimeout(self._reportChangedTimer);
 			self._reportChangedTimer = setTimeout(function () {
@@ -6635,9 +6635,12 @@ var reportViewModel = function (options) {
 		m.schedules([]);
 		m.viewMode('list');
 		m.loading(true);
+		self._skipPopulateReportRun = true;
 		self.LoadReport(report.reportId, true, '', true).done(function () {
+			self._skipPopulateReportRun = false;
 			m.loadSchedules();
 		}).fail(function () {
+			self._skipPopulateReportRun = false;
 			m.loadSchedules();
 		});
 	};
