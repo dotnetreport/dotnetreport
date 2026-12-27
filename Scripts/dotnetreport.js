@@ -1444,11 +1444,12 @@ function addDirtyTracking(designer, editorSelector, getState) {
 	var editorCode = function () {
 		var code = '';
 		try { code = $(editorSelector).summernote('code') || ''; } catch (e) { code = ''; }
+		if (typeof code !== 'string') code = '';
 		return code.replace(/<p><br><\/p>/g, '').trim();
 	};
 	var state = function () { return JSON.stringify(getState().concat([editorCode()])); };
 	designer.takeSnapshot = function () { snapshot = state(); };
-	designer.isDirty = function () { return snapshot !== null && state() !== snapshot; };
+	designer.isDirty = function () { return !designer.executeMode && snapshot !== null && state() !== snapshot; };
 }
 
 function addClientScopePicker(designer, options, scopeId, applyScope) {
@@ -3195,9 +3196,11 @@ var reportViewModel = function (options) {
 	};
 
 	self.closeHeaderDesigner = function () {
+		if (!self.designingHeader()) return;
 		confirmDiscardChanges(self.headerDesigner, function () { self.designingHeader(false); });
 	};
 	self.closeFooterDesigner = function () {
+		if (!self.designingFooter()) return;
 		confirmDiscardChanges(self.footerDesigner, function () { self.designingFooter(false); });
 	};
 	self.headerPanelOpen = ko.pureComputed({

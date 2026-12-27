@@ -226,6 +226,22 @@ ko.bindingHandlers.drSidePanel = {
         element.parentNode.insertBefore(anchor, element);
         var backdrop = null, timer = null, disposed = false;
         var close = function () { open(false); };
+        element.addEventListener('click', function (e) {
+            var link = e.target.closest('[data-bs-toggle="tab"], [data-bs-toggle="pill"]');
+            if (!link || !element.contains(link)) return;
+            var target = link.getAttribute('data-bs-target') || link.getAttribute('href') || '';
+            if (target.charAt(0) !== '#') return;
+            var pane = element.querySelector('[id="' + target.slice(1) + '"]');
+            if (!pane) return;
+            e.preventDefault();
+            e.stopPropagation();
+            var nav = link.closest('.nav');
+            if (nav) nav.querySelectorAll('.nav-link').forEach(function (l) { l.classList.remove('active'); l.setAttribute('aria-selected', 'false'); });
+            link.classList.add('active');
+            link.setAttribute('aria-selected', 'true');
+            Array.prototype.forEach.call(pane.parentElement.children, function (p) { if (p.classList.contains('tab-pane')) p.classList.remove('active', 'show'); });
+            pane.classList.add('active', 'show');
+        }, true);
         var onKey = function (e) {
             if (e.key === 'Escape' && !document.querySelector('.modal.show')) close();
         };
