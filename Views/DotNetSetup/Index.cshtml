@@ -120,28 +120,41 @@
 }
 
 <div>
-    <h2>Manage Dotnet Report</h2>
-    <p>
-        Choose the tables, columns and joins people can report on, and set up your workspace, email and app settings.
-    </p>
-    <div class="alert alert-danger d-flex justify-content-between align-items-center">
-        <div>
-            Do not expose this Setup Tool to end users who should not have access to it. Ideally, only Developers should be given access to this utility.
+    <div class="dr-setup-header">
+        <div class="dr-setup-title">
+            <span class="dr-setup-title-icon"><i class="fa fa-cogs"></i></span>
+            <div class="min-w-0">
+            <h5 class="mb-0">Report Builder Setup</h5>
+            <p class="text-muted small mb-0">
+                Choose the tables, columns and joins people can report on, and set up your workspace, email and app settings.
+            </p>
+            </div>
         </div>
-        <button class="btn btn-primary ms-3" data-bind="click: refreshAll" title="Reload all Table and Columns">
+        <button class="btn btn-sm btn-light border" data-bind="click: refreshAll" title="Reload all Table and Columns">
             <i class="fa fa-refresh"></i> Refresh
         </button>
+    </div>
+    <div class="dr-setup-warning">
+        <i class="fa fa-shield"></i>
+        <span>Do not expose this Setup Tool to end users who should not have access to it. Ideally, only Developers should be given access to this utility.</span>
     </div>
 
     <div id="setup-loading" data-bind="visible: false;">
         Loading...
     </div>
 
-    <div class="d-flex justify-content-between align-items-center">
-        <!-- Nav tabs -->
-        <ul class="nav nav-tabs flex-grow-1" role="tablist">
+</div>
+<div class="fix-content dr-setup-layout" style="display: none;" data-bind="visible: true">
+    <nav class="dr-setup-nav">
+        <ul class="nav flex-column dr-setup-menu" role="tablist">
             <li role="presentation" class="nav-item">
-                <a class="nav-link active" href="#tablesfields" aria-controls="home" role="tab" data-bs-toggle="tab" data-bind="click: function() { customTableMode(false); activeTable(null);}">
+                <a class="nav-link active" href="#workspace" aria-controls="workspace" role="tab" data-bs-toggle="tab">
+                    <i class="fa fa-plug"></i> Workspace
+                </a>
+            </li>
+            <li class="dr-setup-menu-label" role="presentation">Data</li>
+            <li role="presentation" class="nav-item">
+                <a class="nav-link" href="#tablesfields" aria-controls="home" role="tab" data-bs-toggle="tab" data-bind="click: function() { customTableMode(false); activeTable(null);}">
                     <i class="fa fa-database"></i> Database Tables
                 </a>
             </li>
@@ -160,6 +173,12 @@
                     <i class="fa fa-code"></i> Stored Procs
                 </a>
             </li>
+            <li role="presentation" class="nav-item" style="display: none;" data-bind="visible: settings.useFunctions">
+                <a class="nav-link" href="#functions" aria-controls="functions" role="tab" data-bs-toggle="tab">
+                    <i class="fa fa-cogs"></i> Custom Functions
+                </a>
+            </li>
+            <li class="dr-setup-menu-label" role="presentation">Delivery</li>
             <li role="presentation" class="nav-item">
                 <a class="nav-link" href="#schedules" aria-controls="schedules" role="tab" data-bs-toggle="tab">
                     <i class="fa fa-clock-o"></i> Schedules
@@ -170,11 +189,7 @@
                     <i class="fa fa-envelope-o"></i> Email Lists
                 </a>
             </li>
-            <li role="presentation" class="nav-item" style="display: none;" data-bind="visible: settings.useFunctions">
-                <a class="nav-link" href="#functions" aria-controls="functions" role="tab" data-bs-toggle="tab">
-                    <i class="fa fa-cogs"></i> Custom Functions
-                </a>
-            </li>
+            <li class="dr-setup-menu-label" role="presentation">Access &amp; Settings</li>
             <li role="presentation" class="nav-item">
                 <a class="nav-link" href="#manageaccess" aria-controls="manageaccess" role="tab" data-bs-toggle="tab">
                     <i class="fa fa-folder"></i> Manage Reports
@@ -182,46 +197,32 @@
             </li>
             <li role="presentation" class="nav-item">
                 <a class="nav-link" href="#connection" aria-controls="home" role="tab" data-bs-toggle="tab">
-                    <i class="fa fa-plug"></i> App Settings
+                    <i class="fa fa-gears"></i> App Settings
                 </a>
             </li>
         </ul>
-
-    </div>
-    <br />
-</div>
-<!-- Tab panes -->
-<div class="fix-content" style="display: none;" data-bind="visible: true">
+    </nav>
+    <div class="dr-setup-main">
     <div class="tab-content">
-        <div role="tabpanel" class="tab-pane" id="connection">
-            <ul class="nav nav-tabs" id="appSettingsTabs" role="tablist">
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link active" id="workspace-settings-tab" data-bs-toggle="tab" data-bs-target="#workspaceSettings" type="button" role="tab">Workspace</button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="general-settings-tab" data-bs-toggle="tab" data-bs-target="#generalSettings" type="button" role="tab">General</button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="email-settings-tab" data-bs-toggle="tab" data-bs-target="#emailSettings" type="button" role="tab">Email</button>
-                </li>
-                <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="subscription-tab" data-bs-toggle="tab" data-bs-target="#subscriptionInfo" type="button" role="tab" data-bind="click: function () { settings.loadSubscription(); return true; }">Subscription</button>
-                </li>
-            </ul>
-            <div class="tab-content mt-3" style="padding-bottom: 80px;">
-            <div class="tab-pane fade show active" id="workspaceSettings" role="tabpanel" aria-labelledby="workspace-settings-tab">
-            <b>Manage Workspace</b>
-            <p>
-                A Workspace groups your database connection, its tables, stored procedures and other configuration, with its Reports and Dashboards.
-                You can create multiple Workspaces, for example for different databases or environments, and switch between them.
-            </p>
-            <hr />
-            <div class="form-row" data-bind="visible: true">
-                <div class="form-group">
-                    <div class="control-group">
-                        <b>Current Workspace:</b><br />
-                        <select class="form-select" style="width:25%" data-bind="options: DataConnections, optionsText: 'DataConnectName', optionsValue: 'DataConnectGuid', value: currentConnectionKey"></select>
-                    </div>
+        <div role="tabpanel" class="tab-pane active" id="workspace">
+            <div class="dr-tables-intro">
+                <h5 class="mb-1">Workspace</h5>
+                <p class="text-muted mb-0">
+                    A Workspace groups your database connection, its tables, stored procedures and other configuration, with its Reports and Dashboards.
+                    You can create multiple Workspaces, for example for different databases or environments, and switch between them.
+                </p>
+            </div>
+            <div class="dr-tables-toolbar">
+                <label class="small text-muted mb-0" for="ws-current">Current Workspace</label>
+                <select id="ws-current" class="form-select form-select-sm dr-ws-select" data-bind="options: DataConnections, optionsText: 'DataConnectName', optionsValue: 'DataConnectGuid', value: currentConnectionKey"></select>
+                <button class="btn btn-primary btn-sm" data-bind="click: switchConnection, visible: canSwitchConnection"><i class="fa fa-exchange"></i> Switch Workspace</button>
+                <div class="dr-tables-toolbar-actions">
+                    <button class="btn btn-light border btn-sm" data-bind="click: editDataConnectionModal, hidden: canSwitchConnection" data-bs-toggle="modal" data-bs-target="#add-connection-modal"><i class="fa fa-pencil"></i> Edit Workspace Details</button>
+                    <button class="btn btn-light border btn-sm" data-bind="click: newDataConnectionModal" data-bs-toggle="modal" data-bs-target="#add-connection-modal"><i class="fa fa-plus"></i> Add New Workspace</button>
+                    <button class="btn btn-light border btn-sm" data-bind="click: exportAll, visible: false">Export Workspace</button>
+                    <button class="btn btn-light border btn-sm" data-bind="click: importStart, visible: false">Import Workspace</button>
+                </div>
+            </div>
                     <div data-bind="visible: importingFile">
                         <br />
                         <div class="alert alert-info">
@@ -236,15 +237,30 @@
 
                         </div>
                     </div>
-                    <br />
-                    <div class="col-sm-12 col-md-8 col-lg-7" data-bind="hidden: canSwitchConnection">
-                        <div class="card" data-bind="with: DbConfig">
-                            <div class="card-body">
-                                <div class="row align-items-center">
-                                    <div class="col-md-7 small">
-                                        <div class="mb-2"><b><i class="fa fa-database me-1 text-primary"></i> Database Connection</b></div>
+            <div class="dr-ws-grid" data-bind="hidden: canSwitchConnection">
+                <div class="dr-table-detail" data-bind="with: DbConfig">
+                    <div class="dr-table-detail-head">
+                        <div class="dr-table-detail-title">
+                            <i class="fa fa-database dr-table-icon"></i>
+                            <div class="min-w-0">
+                                <h6 class="mb-0">Database Connection</h6>
+                                <div class="small">
+                                    <!-- ko if: savedType() -->
+                                    <span class="dr-ws-status dr-ws-ok"><i class="fa fa-circle"></i> Connected</span>
+                                    <!-- /ko -->
+                                    <!-- ko ifnot: savedType() -->
+                                    <span class="dr-ws-status"><i class="fa fa-circle"></i> Using appsettings.json</span>
+                                    <!-- /ko -->
+                                </div>
+                            </div>
+                        </div>
+                        <button class="btn btn-sm btn-primary" data-bind="click: open">
+                            <i class="fa fa-plug"></i> <span data-bind="text: savedType() ? 'Change Connection' : 'Connect to Database'"></span>
+                        </button>
+                    </div>
+                    <div class="px-4 py-3 small">
                                         <!-- ko if: savedType() -->
-                                        <table class="table table-sm table-borderless mb-0">
+                                        <table class="table table-sm table-borderless mb-0 dr-ws-table">
                                             <tr><td class="text-muted ps-0" style="width: 40%;">Database type</td><td data-bind="text: typeText(savedType())"></td></tr>
                                             <tr data-bind="visible: savedServer"><td class="text-muted ps-0">Server</td><td class="text-break"><span data-bind="text: savedServer"></span><span data-bind="visible: savedConnectionType() === 'Build' && savedPort(), text: ', port ' + savedPort()"></span></td></tr>
                                             <tr data-bind="visible: savedDatabase"><td class="text-muted ps-0">Database</td><td class="text-break" data-bind="text: savedDatabase"></td></tr>
@@ -264,35 +280,46 @@
                                             To use a different database, click Connect to Database.
                                         </div>
                                         <!-- /ko -->
-                                        <div class="mt-3 mb-1"><b><i class="fa fa-server me-1 text-primary"></i> Report API Service</b></div>
-                                        <div class="text-muted text-break">Backend API Service URL connected to:</div>
-                                        <div class="text-muted text-break" data-bind="text: $root.apiServiceUrl"></div>
-                                    </div>
-                                    <div class="col-md-5 text-center">
-                                        <div class="m-2 card p-4" style="background:#dcf5ff;cursor:pointer" data-bind="click: open">
-                                            <i class="fa fa-database fa-3x text-primary mb-2"></i>
-                                            <p class="mb-0" data-bind="text: savedType() ? 'Change Database Connection' : 'Connect to Database'"></p>
-                                        </div>
-                                    </div>
-                                </div>
+                    </div>
+                </div>
+                <div class="dr-table-detail">
+                    <div class="dr-table-detail-head">
+                        <div class="dr-table-detail-title">
+                            <i class="fa fa-server dr-table-icon"></i>
+                            <div class="min-w-0">
+                                <h6 class="mb-0">Report API Service</h6>
+                                <div class="small text-muted">Backend API Service URL connected to</div>
                             </div>
                         </div>
                     </div>
-                    <div style="margin-top:16px"></div>
-                    <button class="btn btn-primary btn-sm" data-bind="click: switchConnection, visible: canSwitchConnection">Switch Workspace</button>
-                    <button class="btn btn-primary btn-sm" data-bind="click: editDataConnectionModal, hidden: canSwitchConnection" data-bs-toggle="modal" data-bs-target="#add-connection-modal">Edit Workspace Details</button>
-                    <button class="btn btn-primary btn-sm" data-bind="click: newDataConnectionModal" data-bs-toggle="modal" data-bs-target="#add-connection-modal">Add New Workspace</button>
-                    <button class="btn btn-primary btn-sm" data-bind="click: exportAll, visible: false">Export Workspace</button>
-                    <button class="btn btn-primary btn-sm" data-bind="click: importStart, visible: false">Import Workspace</button>
+                    <div class="px-4 py-3 small">
+                        <code class="dr-ws-url text-break" data-bind="text: $root.apiServiceUrl"></code>
+                    </div>
                 </div>
             </div>
+        </div>
+
+        <div role="tabpanel" class="tab-pane" id="connection">
+            <div class="dr-tables-intro">
+                <h5 class="mb-1">App Settings</h5>
+                <p class="text-muted mb-0">Account options, how emails are sent, and your Dotnet Report plan.</p>
             </div>
-            <div class="tab-pane fade" id="generalSettings" role="tabpanel" aria-labelledby="general-settings-tab">
-            <div class="card">
-                <div class="card-header">
-                    <b>Account Level Settings</b>
-                </div>
-                <div class="card-body">
+            <ul class="nav nav-tabs dr-setup-tabs" id="appSettingsTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" id="general-settings-tab" data-bs-toggle="tab" data-bs-target="#generalSettings" type="button" role="tab"><i class="fa fa-sliders"></i> General</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="email-settings-tab" data-bs-toggle="tab" data-bs-target="#emailSettings" type="button" role="tab"><i class="fa fa-envelope-o"></i> Email</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" id="subscription-tab" data-bs-toggle="tab" data-bs-target="#subscriptionInfo" type="button" role="tab" data-bind="click: function () { settings.loadSubscription(); return true; }"><i class="fa fa-id-card-o"></i> Subscription</button>
+                </li>
+            </ul>
+            <div class="tab-content mt-3" style="padding-bottom: 80px;">
+            <div class="tab-pane fade show active" id="generalSettings" role="tabpanel" aria-labelledby="general-settings-tab">
+            <div class="dr-table-detail">
+                <div class="dr-table-detail-head"><div class="dr-table-detail-title"><i class="fa fa-sliders dr-table-icon"></i><div class="min-w-0"><h6 class="mb-0">Account Level Settings</h6><div class="small text-muted">Options that apply to everyone using this account.</div></div></div></div>
+                <div class="px-4 py-3">
                     <div data-bind="with: settings">
                         <div class="row">
                             <div class="col-md-6">
@@ -452,14 +479,11 @@
             </div>
             <div class="tab-pane fade" id="emailSettings" role="tabpanel" aria-labelledby="email-settings-tab">
                 <div data-bind="with: settings">
-                    <b>Email</b>
-                    <p>How emails are sent. Settings are saved locally.</p>
-                    <hr />
                     <div class="col-sm-12 col-lg-10 col-xl-9">
-                        <div class="card">
-                            <div class="card-body">
+                        <div class="dr-table-detail">
+                            <div class="dr-table-detail-head"><div class="dr-table-detail-title"><i class="fa fa-envelope dr-table-icon"></i><div class="min-w-0"><h6 class="mb-0">Email Settings</h6><div class="small text-muted">How emails are sent. Settings are saved locally.</div></div></div></div>
+                            <div class="px-4 py-3">
                                 <div class="col-lg-8">
-                                        <div class="mb-3"><b><i class="fa fa-envelope me-1 text-primary"></i> Email Settings</b></div>
                                     <div class="mb-3">
                                         <label class="form-label fw-bold small">Send with</label>
                                         <div class="form-check">
@@ -524,7 +548,7 @@
                         </div>
                     </div>
 
-                    <div class="modal" id="test-email-modal" tabindex="-1" role="dialog" aria-hidden="true">
+                    <div class="modal fade dr-side-modal" id="test-email-modal" tabindex="-1" role="dialog" aria-hidden="true">
                         <div class="modal-dialog" role="document">
                             <div class="modal-content">
                                 <div class="modal-header">
@@ -547,9 +571,6 @@
             </div>
             <div class="tab-pane fade" id="subscriptionInfo" role="tabpanel" aria-labelledby="subscription-tab">
                 <div data-bind="with: settings">
-                    <b>Subscription</b>
-                    <p>Your Dotnet Report plan.</p>
-                    <hr />
                     <div class="text-muted" data-bind="visible: !subscription() && !subscriptionError()"><i class="fa fa-spinner fa-spin"></i> Loading...</div>
                     <div class="alert alert-danger small py-2" data-bind="visible: subscriptionError, text: subscriptionError"></div>
                     <!-- ko with: subscription -->
@@ -559,8 +580,9 @@
                             <span data-bind="text: expired ? 'Your subscription has expired.' : 'Your subscription ends in ' + daysLeft + (daysLeft === 1 ? ' day.' : ' days.')"></span>
                             Contact us to renew.
                         </div>
-                        <div class="card">
-                            <div class="card-body">
+                        <div class="dr-table-detail">
+                            <div class="dr-table-detail-head"><div class="dr-table-detail-title"><i class="fa fa-id-card-o dr-table-icon"></i><div class="min-w-0"><h6 class="mb-0">Subscription</h6><div class="small text-muted">Your Dotnet Report plan.</div></div></div></div>
+                            <div class="px-4 py-3">
                                 <div class="d-flex align-items-center mb-3">
                                     <div class="me-auto">
                                         <div class="text-muted small">Plan</div>
@@ -588,7 +610,7 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="card-footer d-flex gap-2">
+                            <div class="dr-card-foot d-flex gap-2">
                                 <a class="btn btn-sm btn-primary" href="https://dotnetreport.com" target="_blank" rel="noopener"><i class="fa fa-external-link"></i> Manage subscription</a>
                                 <a class="btn btn-sm btn-light" href="https://dotnetreport.com/docs/" target="_blank" rel="noopener"><i class="fa fa-book"></i> Documentation</a>
                             </div>
@@ -600,97 +622,112 @@
             </div>
         </div>
 
-        <div role="tabpanel" class="tab-pane active" id="tablesfields">
-            <b data-bind="text: customTableMode() ? 'Custom Tables' : 'Database Tables'"></b>
-            <p>
-                <span data-bind="visible: $root.customTableMode">
-                    Define Custom Tables using SQL Select Query to use in Dotnet Report for Reporting and Analytics.
-                </span>
-                <span data-bind="hidden: $root.customTableMode">
-                    Select Tables or Views from your Database to use in Dotnet Report for Reporting and Analytics.
-                </span>
-            </p>
-
-            <div data-bind="with: Tables">
-                <input type="text" class="form-control input-sm" placeholder="Filter Tables..." data-bind="value: tableFilter, valueUpdate: 'afterkeydown'" style="float: left; width: 180px; margin-right: 5px;">
-                <button class="btn btn-outline-secondary btn-sm" data-bind="click: clearTableFilter,  visible: tableFilter()!='' && tableFilter()!=null"><span class="fa fa-remove"></span></button>
-                <button class="btn btn-outline-secondary btn-sm" data-bind="click: toggleShowAll, hidden: $root.customTableMode() || $root.onlyApi(), text: usedOnly() ? 'Show all' : 'Show used only'">Show used only</button>
-                <button class="btn btn-sm btn-primary" data-bind="click: $root.customSql.addNewCustomSqlTable, visible: $root.customTableMode">Add New Custom Table</button>
-                <button class="btn btn-sm btn-primary" data-bind="click: $root.loadFromDatabase, hidden: $root.customTableMode() || !$root.onlyApi()">
-                    <span class="fa fa-database"></span> Load all Database Tables
-                </button>
-                <button class="btn btn-sm btn-primary" data-bind="click: $root.visualizeJoins"><span class="fa fa-arrows-h"></span> Visualize Joins</button>
-                <button class="btn btn-sm btn-primary" title="Manage Categories" data-bs-toggle="modal" data-bs-target="#category-modal">
-                    <span class="fa fa-server"></span> Manage Categories
-                </button>
-                <div class="btn-group btn-group-sm" role="group">
-                    <button type="button" class="btn btn-primary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
-                        <span class="fa fa-exchange"></span> Import / Export
-                    </button>
-                    <ul class="dropdown-menu">
-                        <li>
-                            <a class="dropdown-item" href="#" data-bind="click: function() { exportTablesJson(true) }, visible: $root.customTableMode">
-                                <span class="fa fa-download"></span> Export Custom Tables
-                            </a>
-                            <a class="dropdown-item" href="#" data-bind="click: function() { exportTablesJson(false) }, visible: !$root.customTableMode()">
-                                <span class="fa fa-download"></span> Export Tables/Views
-                            </a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#uploadTablesFileModal">
-                                <span class="fa fa-upload"></span> Import Tables/Views
-                            </a>
-                        </li>
-                    </ul>
-                </div>
-                <button type="button" class="btn btn-sm btn-outline-secondary"
-                        data-bind="click: function() { toggleSelectAll($root.customTableMode()) },
-                            text: allSelected($root.customTableMode()) ? 'UnSelect All' : 'Select All'">Select All</button>
-                <button class="btn btn-sm btn-primary" title="Saves the tables that are checked" data-bind="click: function() { $root.saveChanges($root.customTableMode()) }">
-                    <span class="fa fa-floppy-o"></span> Save Selected Tables
-                </button>
+        <div role="tabpanel" class="tab-pane" id="tablesfields">
+            <div class="dr-tables-intro">
+                <h5 class="mb-1" data-bind="text: customTableMode() ? 'Custom Tables' : 'Database Tables'"></h5>
+                <p class="text-muted mb-0">
+                    <span data-bind="visible: $root.customTableMode">
+                        Define Custom Tables using SQL Select Query to use in Dotnet Report for Reporting and Analytics.
+                    </span>
+                    <span data-bind="hidden: $root.customTableMode">
+                        Select Tables or Views from your Database to use in Dotnet Report for Reporting and Analytics.
+                    </span>
+                </p>
             </div>
-            <div class="clearfix"></div>
-            <hr />
 
-            <div class="row">
-                <div class="col-12 col-md-4 col-lg-3 border-end" style="height: 100vh; overflow-y: auto;">
-
-                    <div class="row">
-                        <div data-bind="ifnot: $root.customTableMode">
-                            <div class="alert alert-info">
-                                <span data-bind="text: Tables.model().filter(t => !t.CustomTable()).length"></span> Tables/Views
-                                <span data-bind="text: $root.onlyApi() ? 'configured and used' : 'read from database'"></span>
-                            </div>
-                        </div>
+            <div class="dr-tables-toolbar" data-bind="with: Tables">
+                <div class="dr-tables-search">
+                    <i class="fa fa-search"></i>
+                    <input type="text" class="form-control form-control-sm" placeholder="Filter tables..." data-bind="value: tableFilter, valueUpdate: 'afterkeydown'">
+                    <button class="btn btn-sm dr-tables-search-clear" title="Clear filter" data-bind="click: clearTableFilter, visible: tableFilter()!='' && tableFilter()!=null"><span class="fa fa-times"></span></button>
+                </div>
+                <button class="btn btn-sm btn-light border" data-bind="click: toggleShowAll, hidden: $root.customTableMode() || $root.onlyApi(), text: usedOnly() ? 'Show all' : 'Show selected only'">Show selected only</button>
+                <div class="dr-tables-toolbar-actions">
+                    <button class="btn btn-sm btn-light border" data-bind="click: $root.visualizeJoins"><span class="fa fa-sitemap"></span> Visualize Joins</button>
+                    <button class="btn btn-sm btn-light border" title="Manage Categories" data-bs-toggle="modal" data-bs-target="#category-modal">
+                        <span class="fa fa-tags"></span> Categories
+                    </button>
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-light border dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                            <span class="fa fa-exchange"></span> Import / Export
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li>
+                                <a class="dropdown-item" href="#" data-bind="click: function() { exportTablesJson(true) }, visible: $root.customTableMode">
+                                    <span class="fa fa-download"></span> Export Custom Tables
+                                </a>
+                                <a class="dropdown-item" href="#" data-bind="click: function() { exportTablesJson(false) }, visible: !$root.customTableMode()">
+                                    <span class="fa fa-download"></span> Export Tables/Views
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#uploadTablesFileModal">
+                                    <span class="fa fa-upload"></span> Import Tables/Views
+                                </a>
+                            </li>
+                        </ul>
                     </div>
-                    <div class="menu g-3" data-bind="foreach: pagedTables">
-                        <div class="menu-category card">
-                            <div class="card-header clearfix">
-                                <div class="checkbox pull-left">
-                                    <label>
-                                        <input type="checkbox" data-bind="checked: Selected" title="Check to use in Dotnet Report, uncheck to Remove">
-                                        <span data-bind="text: TableName, attr: { title: TableName }, click: function() { $root.activeTable($data); }" class="table-name-label" style="cursor: pointer"></span>
-                                        <span data-bind="visible: SchemaName, text: SchemaName" title="schema" class="text-muted small"></span>
-                                        <span data-bind="visible: IsView" class="label label-sm">(view)</span>
-                                    </label>
-                                    <button class="btn btn-sm" title="Save this Table" data-bind="click: function() { saveTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }">
+                    <!-- ko if: !$root.customTableMode() && !$root.onlyApi() -->
+                    <button type="button" class="btn btn-sm btn-light border"
+                            data-bind="click: function() { toggleSelectAll(false) },
+                                text: allSelected(false) ? 'Unselect All' : 'Select All'">Select All</button>
+                    <button class="btn btn-sm btn-light border" data-bind="click: $root.showConfiguredTables"><span class="fa fa-arrow-left"></span> Back to tables in use</button>
+                    <button class="btn btn-sm btn-primary" title="Adds the checked tables and removes the unchecked ones" data-bind="click: function() { $root.saveChanges(false) }">
+                        <span class="fa fa-floppy-o"></span> Save Selection
+                    </button>
+                    <!-- /ko -->
+                    <button class="btn btn-sm btn-primary" data-bind="click: $root.loadFromDatabase, visible: !$root.customTableMode() && $root.onlyApi()">
+                        <span class="fa fa-plus"></span> Add Tables from Database
+                    </button>
+                    <button class="btn btn-sm btn-success" data-bind="click: $root.customSql.addNewCustomSqlTable, visible: $root.customTableMode"><span class="fa fa-plus"></span> Add Custom Table</button>
+                </div>
+            </div>
+
+            <div class="row g-3 dr-tables-layout">
+                <div class="col-12 col-md-4 col-lg-3">
+                    <div class="dr-tables-list">
+                        <div class="dr-tables-list-head" data-bind="ifnot: $root.customTableMode">
+                            <!-- ko if: $root.onlyApi() -->
+                            <span class="fw-semibold" data-bind="text: Tables.model().filter(t => !t.CustomTable()).length"></span> tables &amp; views in use
+                            <!-- /ko -->
+                            <!-- ko ifnot: $root.onlyApi() -->
+                            <div class="fw-semibold"><i class="fa fa-database text-primary"></i> Choose tables from your database</div>
+                            <div class="small text-muted">
+                                <span data-bind="text: Tables.model().filter(t => !t.CustomTable() && t.Selected()).length"></span> of
+                                <span data-bind="text: Tables.model().filter(t => !t.CustomTable()).length"></span> selected. Check the ones to use, then Save Selection.
+                            </div>
+                            <!-- /ko -->
+                        </div>
+                        <div class="dr-tables-list-body" data-bind="foreach: pagedTables">
+                            <div class="dr-table-item" data-bind="css: { active: $root.activeTable() === $data, 'dr-table-off': !Selected() }, click: function() { $root.selectTable($data); }">
+                                <!-- ko if: !$root.onlyApi() && !CustomTable() -->
+                                <input type="checkbox" class="form-check-input mt-0" data-bind="checked: Selected, click: function () { return true; }, clickBubble: false" title="Check to use in Dotnet Report, uncheck to Remove">
+                                <!-- /ko -->
+                                <i class="fa dr-table-icon" data-bind="css: CustomTable() ? 'fa-code' : 'fa-table', attr: { title: IsView() ? 'View' : (CustomTable() ? 'Custom Table' : 'Table') }"></i>
+                                <div class="dr-table-name">
+                                    <span class="table-name-label" data-bind="text: TableName, attr: { title: TableName }"></span>
+                                    <span class="dr-table-schema" data-bind="visible: SchemaName, text: SchemaName" title="schema"></span>
+                                    <span class="dr-tag dr-tag-view" data-bind="visible: IsView()">View</span>
+                                </div>
+                                <div class="dr-table-item-actions">
+                                    <button class="btn btn-sm" title="Save this Table" data-bind="visible: !$root.onlyApi() && !CustomTable(), click: function() { saveTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }, clickBubble: false">
                                         <i class="fa fa-floppy-o"></i>
                                     </button>
-                                    <button class="btn btn-sm" title="Preview this Table" data-bind="click: function() { previewTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }">
+                                    <button class="btn btn-sm" title="Preview this Table" data-bind="click: function() { previewTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }, clickBubble: false">
                                         <i class="fa fa-table"></i>
                                     </button>
                                 </div>
-                                <a class="pull-right" data-bind="click: function() { $root.activeTable($data); }">
-                                    <span class="fa fa-chevron-right" style="cursor: pointer"></span>
-                                </a>
+                                <i class="fa fa-chevron-right dr-table-chevron"></i>
                             </div>
                         </div>
-                    </div>
-                    <div class="row mt-3">
-                        <div class="d-flex flex-column col-md-12" data-bind="with: pager">
-                            <div data-bind="template: 'pager-template', data: $data"></div>
-                            <div class="text-muted small mt-0 pt-0" style="padding-left: 3px" data-bind="text: 'Total Records: ' + totalRecords()"></div>
+                        <div class="dr-tables-list-foot" data-bind="with: pager">
+                            <div class="dr-mini-pager" data-bind="visible: pages() > 1">
+                                <button type="button" class="btn btn-sm" title="Previous page" data-bind="click: previous, disable: isFirstPage()"><i class="fa fa-angle-left"></i></button>
+                                <span class="small"><span data-bind="text: currentPage"></span> / <span data-bind="text: pages"></span></span>
+                                <button type="button" class="btn btn-sm" title="Next page" data-bind="click: next, disable: isLastPage()"><i class="fa fa-angle-right"></i></button>
+                            </div>
+                            <span class="small text-muted" data-bind="text: totalRecords() + ' total'"></span>
+                            <select class="form-select form-select-sm dr-mini-pager-size" title="Tables per page" data-bind="options: pageSizeOptions, value: pageSize, optionsText: function (n) { return n + ' / page'; }"></select>
                         </div>
                     </div>
                 </div>
@@ -699,101 +736,117 @@
                     <div data-bind="visible: pagedTables().length === 0">
                         <br />
                         <svg style="width:40px;float:left;transform:rotate(-45deg) translateY(6px);transform-origin:center center;" fill="#000000" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" class="icon flat-line"><g stroke-width="0"></g><g stroke-linecap="round" stroke-linejoin="round" stroke="#CCCCCC" stroke-width="0.048"></g><g><path d="M18,21A13.17,13.17,0,0,1,9,8.51V3" style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;"></path><polyline points="12 6 9 3 6 6" style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;"></polyline></g></svg>
-                        <div class="mt-3 fw-bold" style="float:left; padding-left: 5px;">No <span data-bind="visible: $root.customTableMode">Custom </span> Tables added yet, click "<span data-bind="text: customTableMode() ? 'Add New Custom Table' : 'Load All Tables'"></span>" to get started!</div>
+                        <div class="mt-3 fw-bold" style="float:left; padding-left: 5px;">No <span data-bind="visible: $root.customTableMode">Custom </span> Tables added yet, click "<span data-bind="text: customTableMode() ? 'Add Custom Table' : 'Add Tables from Database'"></span>" to get started!</div>
                     </div>
 
                     <div data-bind="visible: !activeTable() && pagedTables().length > 0">
                         <br />
                         <br />
                         <svg style="width:40px;float:left;transform:rotate(-45deg) translateY(6px);transform-origin:center center;" fill="#000000" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" class="icon flat-line"><g stroke-width="0"></g><g stroke-linecap="round" stroke-linejoin="round" stroke="#CCCCCC" stroke-width="0.048"></g><g><path d="M18,21A13.17,13.17,0,0,1,9,8.51V3" style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;"></path><polyline points="12 6 9 3 6 6" style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;"></polyline></g></svg>
-                        <div class="mt-3 fw-bold" style="float:left; padding-left: 5px;">Select a <span data-bind="visible: $root.customTableMode">Custom </span> Table, or "<span data-bind="text: customTableMode() ? 'Add New Custom Table' : 'Load All Tables'"></span>"</div>
+                        <div class="mt-3 fw-bold" style="float:left; padding-left: 5px;">Select a <span data-bind="visible: $root.customTableMode">Custom </span> Table, or "<span data-bind="text: customTableMode() ? 'Add Custom Table' : 'Add Tables from Database'"></span>"</div>
                     </div>
 
                     <div data-bind="with: activeTable">
-                        <div class="card my-3">
-                            <div class="card-header">
-                                <h5>
-                                    <input type="checkbox" data-bind="checked: Selected" title="Check to use in Dotnet Report, uncheck to Remove">
-                                    <span data-bind="text: TableName"></span>
-                                    <span data-bind="visible: IsView" class="label-sm">(view)</span>
-                                </h5>
-                                <button class="btn btn-sm" title="Save this Table" data-bind="click: function() { saveTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }">
-                                    <i class="fa fa-floppy-o"></i> Save Changes
-                                </button>
-                                <button class="btn btn-sm" title="Preview this Table" data-bind="click: function() { previewTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }">
-                                    <i class="fa fa-table"></i> Preview Data
-                                </button>
-                                <button class="btn btn-sm btn-danger" title="Delete this Table" data-bind="click: function() { deleteTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }">
-                                    <i class="fa fa-trash"></i> Remove Table
-                                </button>
-                            </div>
-                            <div class="card-body">
-                                <p class="pull-right">
-                                    <button class="btn btn-sm" title="Manage Category" data-bs-toggle="modal" data-bs-target="#category-manage-modal" data-bind="click: $root.selectedCategory">
-                                        <i class="fa fa-gear"></i>
-                                    </button>
-                                    <button class="btn btn-sm" title="Manage Role Access" data-bs-toggle="modal" data-bs-target="#role-access-modal" data-bind="click: $root.selectAllowedRoles">
-                                        <i class="fa fa-user"></i>
-                                    </button>
-                                    <button class="btn btn-sm" title="Export this Table" data-bind="click: function() { exportTableJson(); }">
-                                        <i class="fa fa-file"></i>
-                                    </button>
-                                </p>
-                                <p>
-                                    <label class="label-sm">Display Name</label><br />
-                                    <span data-bind="editable: DisplayName"></span>
-                                </p>
-                                <p>
-                                    <label class="label-sm">Schema Name</label><br />
-                                    <span data-bind="editable: SchemaName"></span>
-                                </p>
-                                <p style="display: none;">
-                                    <!-- deprecated -->
-                                    <label class="label-sm">Account Id Field</label><br />
-                                    <span data-bind="editable: AccountIdField"></span>
-                                </p>
-                                <div class="checkbox">
-                                    <label>
-                                        <input class="check-box" data-val="true" type="checkbox" value="true" data-bind="checked: DoNotDisplay">
-                                        Do Not Display
-                                    </label>
-                                </div>
-                                <div data-bind="if: CustomTable">
-                                    <button class="btn btn-sm btn-secondary" data-bind="click: $root.customSql.viewCustomSql.bind($data)">View Custom SQL</button>
-                                </div>
-
-                                <div class="d-flex align-items-center justify-content-end gap-2">
-                                    <button class="btn btn-sm btn-primary"
-                                            data-bind="click: addNewColumn, visible: false">
-                                        <i class="fa fa-plus"></i> Add Column
-                                    </button>
-                                    <label class="label-sm m-0"><span data-bind="text: Columns().length"></span> Columns</label>
-                                    <button class="btn btn-sm btn-outline-secondary" data-bind="click: autoFormat, visible: Selected">Auto Format</button>
-                                    <button class="btn btn-sm btn-outline-secondary" data-bind="click: autoSort, visible: Selected">Auto Sort</button>
-                                    <button class="btn btn-sm btn-outline-secondary" data-bind="click: unselectAllColumns, visible: Selected">Unselect All</button>
-                                    <button class="btn btn-sm btn-outline-secondary" data-bind="click: selectAllColumns, visible: Selected">Select All</button>
-                                </div>
-                            </div>
-
-                            <div class="list-group" data-bind="sortable: { data: Columns, options: { handle: '.sortable', cursor: 'move' }, afterMove: $root.Tables.columnSorted }">
-                                <div class="list-group-item">
-                                    <div data-bind="if: $parent.DynamicColumns()">
-                                        <span data-bind="html: DisplayName, attr: { title: 'DB field is ' + ColumnName() }"></span>
-                                    </div>
-                                    <div class="checkbox" data-bind="if: !$parent.DynamicColumns()">
-                                        <label>
-                                            <input type="checkbox" data-bind="checked: Selected, enable: $parent.Selected()">
-                                            <span data-bind="editable: DisplayName, attr: { title: 'DB field is ' + ColumnName() }"></span>
-                                            <span class="badge text-bg-info text-white" data-bind="text: FieldType"></span>
-                                            <label data-bind="visible: PrimaryKey" class="badge text-bg-primary">Primary</label>
-                                            <label data-bind="visible: ForeignKey" class="badge text-bg-info text-white">Foreign</label>
-                                            <label class="badge text-bg-warning" data-bind="visible: isNew">New</label>
-                                        </label>
-                                        <button class="btn btn-sm pull-right" data-bs-toggle="modal" data-bs-target="#column-modal" title="All column options" data-bind="click: $root.selectColumn.bind($data, false)">...</button>
-                                        <div class="btn btn-sm pull-right sortable">
-                                            <span class="fa fa-arrows" aria-hidden="true" title="Drag to reorder"></span>
+                        <div class="dr-table-detail">
+                            <div class="dr-table-detail-head">
+                                <div class="dr-table-detail-title">
+                                    <i class="fa dr-table-icon" data-bind="css: CustomTable() ? 'fa-code' : 'fa-table'"></i>
+                                    <div class="min-w-0">
+                                        <h5 class="mb-0 text-truncate d-flex align-items-center gap-2"><span class="text-truncate" data-bind="text: TableName"></span><span class="dr-tag dr-tag-view" data-bind="visible: IsView()">View</span></h5>
+                                        <div class="small text-muted">
+                                            <span data-bind="text: IsView() ? 'View' : (CustomTable() ? 'Custom Table' : 'Table')"></span>
+                                            <span data-bind="visible: SchemaName">&middot; <span data-bind="text: SchemaName"></span></span>
+                                            &middot; <span data-bind="text: Columns().length"></span> columns
                                         </div>
                                     </div>
+                                </div>
+                                <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0 me-2" title="Check to use in Dotnet Report, uncheck to Remove">
+                                    <input class="form-check-input mt-0" role="switch" type="checkbox" data-bind="checked: Selected">
+                                    <span class="form-check-label small">Use in reports</span>
+                                </label>
+                                <div class="d-flex align-items-center gap-2">
+                                    <button class="btn btn-sm btn-light border" title="Preview this Table" data-bind="click: function() { previewTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }">
+                                        <i class="fa fa-table"></i> Preview
+                                    </button>
+                                    <button class="btn btn-sm btn-primary" data-bind="click: function() { saveTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }, attr: { title: isDirty() ? 'You have unsaved changes' : 'Save this Table' }">
+                                        <i class="fa" data-bind="css: isDirty() ? 'fa-exclamation-triangle text-warning' : 'fa-floppy-o'"></i> Save Changes
+                                    </button>
+                                    <div class="dropdown">
+                                        <button class="btn btn-sm btn-light border" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="More options">
+                                            <i class="fa fa-ellipsis-h"></i>
+                                        </button>
+                                        <ul class="dropdown-menu dropdown-menu-end">
+                                            <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#category-manage-modal" data-bind="click: $root.selectedCategory"><i class="fa fa-tags fa-fw"></i> Manage Category</a></li>
+                                            <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#role-access-modal" data-bind="click: $root.selectAllowedRoles"><i class="fa fa-user fa-fw"></i> Manage Role Access</a></li>
+                                            <li><a class="dropdown-item" href="#" data-bind="click: function() { exportTableJson(); }"><i class="fa fa-download fa-fw"></i> Export this Table</a></li>
+                                            <li><hr class="dropdown-divider"></li>
+                                            <li><a class="dropdown-item text-danger" href="#" data-bind="click: function() { deleteTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }"><i class="fa fa-trash fa-fw"></i> Remove Table</a></li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="dr-table-props">
+                                <div class="dr-table-prop">
+                                    <div class="dr-table-prop-label">Display Name</div>
+                                    <span data-bind="editable: DisplayName"></span>
+                                </div>
+                                <div class="dr-table-prop">
+                                    <div class="dr-table-prop-label">Schema Name</div>
+                                    <span data-bind="editable: SchemaName"></span>
+                                </div>
+                                <div class="dr-table-prop" style="display: none;">
+                                    <div class="dr-table-prop-label">Account Id Field</div>
+                                    <span data-bind="editable: AccountIdField"></span>
+                                </div>
+                                <div class="dr-table-prop">
+                                    <div class="dr-table-prop-label">Visibility</div>
+                                    <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                        <input class="form-check-input mt-0" role="switch" type="checkbox" data-bind="checked: DoNotDisplay">
+                                        <span class="form-check-label">Do Not Display</span>
+                                    </label>
+                                </div>
+                                <div class="dr-table-prop" data-bind="if: CustomTable">
+                                    <div class="dr-table-prop-label">Custom SQL</div>
+                                    <button class="btn btn-sm btn-light border" data-bind="click: $root.customSql.viewCustomSql.bind($data)"><i class="fa fa-code"></i> View Custom SQL</button>
+                                </div>
+                            </div>
+
+                            <div class="dr-table-cols-head">
+                                <div class="fw-semibold">Columns <span class="badge rounded-pill text-bg-light border ms-1" data-bind="text: Columns().length"></span></div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button class="btn btn-sm btn-primary" data-bind="click: addNewColumn, visible: false">
+                                        <i class="fa fa-plus"></i> Add Column
+                                    </button>
+                                    <button class="btn btn-sm btn-light border" data-bind="click: autoFormat, visible: Selected"><i class="fa fa-magic"></i> Auto Format</button>
+                                    <button class="btn btn-sm btn-light border" data-bind="click: autoSort, visible: Selected"><i class="fa fa-sort-alpha-asc"></i> Auto Sort</button>
+                                    <button class="btn btn-sm btn-light border" data-bind="click: unselectAllColumns, visible: Selected">Unselect All</button>
+                                    <button class="btn btn-sm btn-light border" data-bind="click: selectAllColumns, visible: Selected">Select All</button>
+                                </div>
+                            </div>
+
+                            <div class="dr-table-cols" data-bind="sortable: { data: Columns, options: { handle: '.sortable', cursor: 'move' }, afterMove: $root.Tables.columnSorted }">
+                                <div class="dr-col-row" data-bind="css: { 'dr-col-off': !Selected() }">
+                                    <!-- ko if: $parent.DynamicColumns() -->
+                                    <div class="dr-col-main">
+                                        <span data-bind="html: DisplayName, attr: { title: 'DB field is ' + ColumnName() }"></span>
+                                    </div>
+                                    <!-- /ko -->
+                                    <!-- ko if: !$parent.DynamicColumns() -->
+                                    <span class="sortable dr-col-handle" title="Drag to reorder"><i class="fa fa-bars" aria-hidden="true"></i></span>
+                                    <input type="checkbox" class="form-check-input mt-0" data-bind="checked: Selected, enable: $parent.Selected()">
+                                    <div class="dr-col-main">
+                                        <span class="dr-col-name" data-bind="editable: DisplayName, attr: { title: 'DB field is ' + ColumnName() }"></span>
+                                        <span class="dr-col-db" data-bind="visible: ColumnName() != DisplayName(), text: ColumnName"></span>
+                                    </div>
+                                    <div class="dr-col-tags">
+                                        <span class="dr-tag dr-tag-key" data-bind="visible: PrimaryKey" title="Primary Key"><i class="fa fa-key"></i> PK</span>
+                                        <span class="dr-tag dr-tag-fk" data-bind="visible: ForeignKey" title="Foreign Key"><i class="fa fa-link"></i> FK</span>
+                                        <span class="dr-tag dr-tag-new" data-bind="visible: isNew">New</span>
+                                        <span class="dr-tag dr-tag-type" data-bind="text: FieldType"></span>
+                                    </div>
+                                    <button class="btn btn-sm dr-col-options" data-bs-toggle="modal" data-bs-target="#column-modal" title="All column options" data-bind="click: $root.selectColumn.bind($data, false)"><i class="fa fa-sliders"></i></button>
+                                    <!-- /ko -->
                                 </div>
                             </div>
                         </div>
@@ -801,6 +854,7 @@
                 </div>
             </div>
         </div>
+
         <div role="tabpanel" class="tab-pane" id="relations">
             <b>Relations</b>
             <p>
@@ -842,44 +896,15 @@
                     <div class="row fw-bold bg-light border-bottom py-2" data-bind="with: JoinFilters">
                         <!-- Repeat for each column header -->
                         <div class="col-md-1" style="max-width: 40px;"></div>
-                        <div class="col-md-2">
-                            Primary Table
-                            <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" data-bind="value: primaryTable, valueUpdate: 'afterkeydown'" placeholder="Search..." />
-                                <span class="input-group-text"><i class="fa fa-filter"></i></span>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            Field
-                            <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" data-bind="value: primaryField, valueUpdate: 'afterkeydown'" placeholder="Search..." />
-                                <span class="input-group-text"><i class="fa fa-filter"></i></span>
-                            </div>
-                        </div>
-                        <div class="col-md-1">
-                            Join Type
-                            <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" data-bind="value: joinType, valueUpdate: 'afterkeydown'" placeholder="Search...">
-                                <span class="input-group-text"><i class="fa fa-filter"></i></span>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            Join Table
-                            <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" data-bind="value: joinTable, valueUpdate: 'afterkeydown'" placeholder="Search...">
-                                <span class="input-group-text"><i class="fa fa-filter"></i></span>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            Field
-                            <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" data-bind="value: joinField, valueUpdate: 'afterkeydown'" placeholder="Search...">
-                                <span class="input-group-text"><i class="fa fa-filter"></i></span>
-                            </div>
-                        </div>
-                        <div class="col-md-2 text-end">
+                        <div class="col-md-2" data-bind="template: { name: 'join-col-filter', data: { f: primaryTable, title: 'Primary Table' } }"></div>
+                        <div class="col-md-2" data-bind="template: { name: 'join-col-filter', data: { f: primaryField, title: 'Field' } }"></div>
+                        <div class="col-md-1" data-bind="template: { name: 'join-col-filter', data: { f: joinType, title: 'Join Type' } }"></div>
+                        <div class="col-md-2" data-bind="template: { name: 'join-col-filter', data: { f: joinTable, title: 'Join Table' } }"></div>
+                        <div class="col-md-2" data-bind="template: { name: 'join-col-filter', data: { f: joinField, title: 'Field' } }"></div>
+                        <div class="col-md-2 text-end d-flex align-items-center justify-content-end gap-3">
+                            <a href="#" class="small fw-normal" data-bind="visible: anyActive, click: clearAll">Clear filters</a>
                             <div data-bind="visible: $root.newJoinsCount() > 0">
-                                <div class="form-check form-switch d-inline-block fw-normal mt-4">
+                                <div class="form-check form-switch d-inline-block fw-normal mb-0">
                                     <input class="form-check-input" type="checkbox" id="joins-new-only" data-bind="checked: newOnly">
                                     <label class="form-check-label" for="joins-new-only">New only</label>
                                 </div>
@@ -912,10 +937,11 @@
 
                     <!-- Existing Join Rows with drag reorder -->
                     <div data-bind="sortable: { data: reorderableJoins, options: { handle: '.join-drag-handle', cursor: 'move' }, afterMove: $root.joinSorted }">
-                        <div class="row align-items-center border-bottom py-2">
+                        <div class="row align-items-center border-bottom py-2 join-row" data-bind="css: { 'join-row-editing': $root.isEditingJoin($data) }">
                             <div class="col-md-1 text-center" style="max-width: 40px;">
                                 <span class="btn btn-sm btn-outline-secondary join-drag-handle" title="Drag to reorder"><i class="fa fa-bars"></i></span>
                             </div>
+                            <!-- ko if: $root.isEditingJoin($data) -->
                             <div class="col-md-2">
                                 <select class="form-select" data-bind="options: $root.Tables.availableTables, optionsText: 'DisplayName', value: JoinTable"></select>
                             </div>
@@ -931,6 +957,25 @@
                             <div class="col-md-2" data-bind="with: OtherTable">
                                 <select class="form-select" data-bind="options: availableColumns, optionsText: 'DisplayName', optionsValue: 'ColumnName', value: $parent.JoinFieldName"></select>
                             </div>
+                            <!-- /ko -->
+                            <!-- ko ifnot: $root.isEditingJoin($data) -->
+                            <div class="col-md-2 join-label" title="Click to edit this join" data-bind="click: $root.editJoin">
+                                <span class="fw-semibold" data-bind="text: $root.joinTableText(JoinTable())"></span>
+                            </div>
+                            <div class="col-md-2 join-label" title="Click to edit this join" data-bind="click: $root.editJoin">
+                                <span data-bind="text: $root.joinColumnText(JoinTable(), FieldName())"></span>
+                            </div>
+                            <div class="col-md-1 join-label" title="Click to edit this join" data-bind="click: $root.editJoin">
+                                <span class="badge text-bg-light border" data-bind="text: JoinType"></span>
+                            </div>
+                            <div class="col-md-2 join-label" title="Click to edit this join" data-bind="click: $root.editJoin">
+                                <span class="fw-semibold" data-bind="text: $root.joinTableText(OtherTable())"></span>
+                            </div>
+                            <div class="col-md-2 join-label" title="Click to edit this join" data-bind="click: $root.editJoin">
+                                <span data-bind="text: $root.joinColumnText(OtherTable(), JoinFieldName())"></span>
+                                <i class="fa fa-pencil join-label-edit"></i>
+                            </div>
+                            <!-- /ko -->
                             <div class="col-md-2 text-end">
                                 <span class="badge bg-warning text-dark me-2"
                                       data-bind="visible: isNew"
@@ -938,7 +983,10 @@
                                       title="New record added or imported, not saved yet">
                                     <i class="fa fa-warning"></i> New
                                 </span>
+                                <!-- ko if: $root.isEditingJoin($data) -->
                                 <button class="btn btn-outline-secondary btn-sm me-1" title="Add another condition to this join (AND)" data-bind="click: addCondition">+ AND</button>
+                                <button class="btn btn-primary btn-sm me-1" title="Done editing" data-bind="click: function () { $root.editingJoin(null); }">Done</button>
+                                <!-- /ko -->
                                 <button class="btn btn-secondary btn-sm" data-bind="click: DeleteJoin">Delete</button>
                             </div>
                             <!-- ko foreach: Conditions -->
@@ -946,17 +994,29 @@
                                 <div class="row align-items-center mt-1">
                                     <div class="col-md-1" style="max-width: 40px;"></div>
                                     <div class="col-md-2 text-end small text-muted fw-bold">AND</div>
+                                    <!-- ko if: $root.isEditingJoin($parent) -->
                                     <div class="col-md-2" data-bind="with: $parent.JoinTable">
                                         <select class="form-select form-select-sm" data-bind="options: availableColumns, optionsText: 'DisplayName', optionsValue: 'ColumnName', optionsCaption: 'Choose field', value: $parent.FieldName"></select>
                                     </div>
                                     <div class="col-md-1 text-center">=</div>
-                                    <div class="col-md-2 small text-muted" data-bind="text: $parent.OtherTable() ? $parent.OtherTable().DisplayName() : ''"></div>
+                                    <div class="col-md-2 small text-muted" data-bind="text: $root.joinTableText($parent.OtherTable())"></div>
                                     <div class="col-md-2" data-bind="with: $parent.OtherTable">
                                         <select class="form-select form-select-sm" data-bind="options: availableColumns, optionsText: 'DisplayName', optionsValue: 'ColumnName', optionsCaption: 'Choose field', value: $parent.JoinFieldName"></select>
                                     </div>
                                     <div class="col-md-2 text-end">
                                         <button class="btn btn-link btn-sm text-danger p-0" title="Remove this condition" data-bind="click: $parent.removeCondition"><i class="fa fa-times"></i></button>
                                     </div>
+                                    <!-- /ko -->
+                                    <!-- ko ifnot: $root.isEditingJoin($parent) -->
+                                    <div class="col-md-2 join-label" title="Click to edit this join" data-bind="click: function () { $root.editJoin($parent); }">
+                                        <span data-bind="text: $root.joinColumnText($parent.JoinTable(), FieldName())"></span>
+                                    </div>
+                                    <div class="col-md-1 text-center text-muted">=</div>
+                                    <div class="col-md-2 small text-muted" data-bind="text: $root.joinTableText($parent.OtherTable())"></div>
+                                    <div class="col-md-2 join-label" title="Click to edit this join" data-bind="click: function () { $root.editJoin($parent); }">
+                                        <span data-bind="text: $root.joinColumnText($parent.OtherTable(), JoinFieldName())"></span>
+                                    </div>
+                                    <!-- /ko -->
                                 </div>
                             </div>
                             <!-- /ko -->
@@ -975,95 +1035,127 @@
             <br />
         </div>
         <div id="procedure" class="tab-pane">
-            <b>Stored Procedures</b>
-            <p>
-                Select and manage Stored Procedures to use in Dotnet Report for more complex and coded Reports
-            </p>
-            <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#procedure-modal"><span class="fa fa-plus"></span> Add Stored Procs from database</button>
-            <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#uploadStoredProceduresFileModal" aria-haspopup="true" aria-expanded="false">
-                <span class="fa fa-file"></span> Import Stored Procedures
-            </button>
-            <hr />
-            <div data-bind="if: Procedures.savedProcedures().length == 0">
-                <br />
+            <div class="dr-tables-intro">
+                <h5 class="mb-1">Stored Procedures</h5>
+                <p class="text-muted mb-0">Select and manage Stored Procedures to use in Dotnet Report for more complex and coded Reports</p>
+            </div>
+            <div class="dr-tables-toolbar">
+                <span class="small text-muted"><span class="fw-semibold text-body" data-bind="text: Procedures.savedProcedures().length"></span> stored procedures</span>
+                <div class="dr-tables-toolbar-actions">
+                    <button class="btn btn-sm btn-light border" data-bs-toggle="modal" data-bs-target="#uploadStoredProceduresFileModal" aria-haspopup="true" aria-expanded="false">
+                        <span class="fa fa-upload"></span> Import Stored Procedures
+                    </button>
+                    <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#procedure-modal"><span class="fa fa-plus"></span> Add Stored Procs from database</button>
+                </div>
+            </div>
+            <div class="dr-table-detail p-4 text-muted" data-bind="visible: Procedures.savedProcedures().length == 0">
                 No Stored Procedures have been setup yet.
             </div>
-            <div class="row" data-bind="if: Procedures.savedProcedures().length > 0">
-                <!-- Left Panel for Stored Procedure Names -->
-                <div class="col-12 col-md-4 col-lg-3 border-end" style="height: 100vh; overflow-y: auto;">
-                    <div class="menu g-3" data-bind="foreach: Procedures.savedProcedures"">
-                        <div class="menu-category card">
-                            <div class="card-header clearfix">
-                                <div class="pull-left">
-                                    <label>
-                                        <span data-bind="text: TableName, click: function() { $root.activeProcedure($data); }" style="cursor: pointer"></span>
-                                    </label>
-                                    <button class="btn btn-sm" title="Save this Procedure" data-bind="click: function() { $root.saveProcedure($data.TableName, false); }">
-                                        <span class="fa fa-save"></span>
+            <div class="row g-3 dr-tables-layout" data-bind="if: Procedures.savedProcedures().length > 0">
+                <div class="col-12 col-md-4 col-lg-3">
+                    <div class="dr-tables-list">
+                        <div class="dr-tables-list-body" data-bind="foreach: Procedures.savedProcedures">
+                            <div class="dr-table-item" data-bind="css: { active: $root.activeProcedure() === $data }, click: function() { $root.activeProcedure($data); }">
+                                <i class="fa fa-code dr-table-icon"></i>
+                                <div class="dr-table-name">
+                                    <span class="table-name-label" data-bind="text: TableName, attr: { title: TableName }"></span>
+                                </div>
+                                <div class="dr-table-item-actions">
+                                    <button class="btn btn-sm" title="Save this Procedure" data-bind="click: function() { $root.saveProcedure($data.TableName, false); }, clickBubble: false">
+                                        <i class="fa fa-floppy-o"></i>
                                     </button>
-                                    <button class="btn btn-sm" title="Delete this Procedure" data-bind="click: function() { $data.deleteTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }">
-                                        <span class="fa fa-trash"></span>
+                                    <button class="btn btn-sm" title="Delete this Procedure" data-bind="click: function() { $data.deleteTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }, clickBubble: false">
+                                        <i class="fa fa-trash"></i>
                                     </button>
                                 </div>
-                                <!-- Click to activate procedure -->
-                                <a class="pull-right" data-bind="click: function() { $root.activeProcedure($data); }">
-                                    <span class="fa fa-chevron-right" style="cursor: pointer"></span>
-                                </a>
+                                <i class="fa fa-chevron-right dr-table-chevron"></i>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Right Panel for Stored Procedure Details -->
                 <div class="col-12 col-md-8 col-lg-9" id="procDetails">
+                    <div class="dr-table-detail p-4 text-muted" data-bind="visible: !activeProcedure()">
+                        Select a Stored Procedure on the left to see its columns and parameters.
+                    </div>
                     <div data-bind="with: activeProcedure">
-                        <div class="card my-3">
-                            <div class="card-header">
-                                <h5 data-bind="text: TableName"></h5>
-                                <button class="btn btn-sm" title="Save this Procedure" data-bind="click: function() { $root.saveProcedure($data.TableName, false); }">
-                                    <span class="fa fa-save"></span> Save Changes
-                                </button>
-                                <button class="btn btn-sm" title="Delete this Procedure" data-bind="click: function() { $data.deleteTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }">
-                                    <span class="fa fa-trash"></span> Delete
-                                </button>
-                            </div>
-                            <div class="card-body">
-                                <p class="pull-right">
-                                    <button class="btn btn-sm" title="Manage Role Access" data-bs-toggle="modal" data-bs-target="#role-access-modal" data-bind="click: $root.selectAllowedRoles">
-                                        <i class="fa fa-user"></i>
-                                    </button>
-                                    <button class="btn btn-sm" title="Export this Procedure" data-bind="click: function() { $root.exportProcedureJson($data.TableName); }">
-                                        <i class="fa fa-file"></i>
-                                    </button>
-                                </p>
-                                <p>
-                                    <label class="label-sm">Display Name</label><br />
-                                    <span data-bind="editable: DisplayName"></span>
-                                </p>
-                                <p>
-                                    <label class="label-sm">Schema Name</label><br />
-                                    <span data-bind="editable: SchemaName"></span>
-                                </p>
-                                <label class="small">Columns</label>
-                                <div class="list-group" data-bind="foreach: Columns">
-                                    <div class="list-group-item">
-                                        <label>
-                                            <span data-bind="editable: DisplayName, attr: { title: 'DB field is ' + ColumnName() }"></span>
-                                            <span class="badge text-bg-info text-white" data-bind="text: FieldType"></span>
-                                        </label>
-                                        <button class="btn btn-sm pull-right" data-bs-toggle="modal" data-bs-target="#column-modal" title="All column options" data-bind="click: $root.selectColumn.bind($data, true)">...</button>
+                        <div class="dr-table-detail">
+                            <div class="dr-table-detail-head">
+                                <div class="dr-table-detail-title">
+                                    <i class="fa fa-code dr-table-icon"></i>
+                                    <div class="min-w-0">
+                                        <h5 class="mb-0 text-truncate" data-bind="text: TableName"></h5>
+                                        <div class="small text-muted">
+                                            Stored Procedure
+                                            <span data-bind="visible: SchemaName">&middot; <span data-bind="text: SchemaName"></span></span>
+                                            &middot; <span data-bind="text: Columns().length"></span> columns
+                                            &middot; <span data-bind="text: Parameters().length"></span> parameters
+                                        </div>
                                     </div>
                                 </div>
-                                <label class="small">Parameters</label>
-                                <div class="list-group" data-bind="foreach: Parameters">
-                                    <div class="list-group-item">
-                                        <label>
-                                            <span data-bind="editable: DisplayName, attr: { title: 'DB field is ' + ParameterName() }"></span>
-                                            <span class="badge text-bg-info text-white" data-bind="text: ParameterDataTypeString"></span>
-                                            &nbsp;&nbsp;
-                                            <button class="btn btn-sm btn-primary pull-right" data-bs-toggle="modal" data-bs-target="#parameter-modal" title="All Parameter options" data-bind="click: $root.editParameter">...</button>
-                                        </label>
+                                <div class="d-flex align-items-center gap-2">
+                                    <button class="btn btn-sm btn-primary" title="Save this Procedure" data-bind="click: function() { $root.saveProcedure($data.TableName, false); }">
+                                        <i class="fa fa-floppy-o"></i> Save Changes
+                                    </button>
+                                    <div class="dropdown">
+                                        <button class="btn btn-sm btn-light border" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="More options">
+                                            <i class="fa fa-ellipsis-h"></i>
+                                        </button>
+                                        <ul class="dropdown-menu dropdown-menu-end">
+                                            <li><a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#role-access-modal" data-bind="click: $root.selectAllowedRoles"><i class="fa fa-user fa-fw"></i> Manage Role Access</a></li>
+                                            <li><a class="dropdown-item" href="#" data-bind="click: function() { $root.exportProcedureJson($data.TableName); }"><i class="fa fa-download fa-fw"></i> Export this Procedure</a></li>
+                                            <li><hr class="dropdown-divider"></li>
+                                            <li><a class="dropdown-item text-danger" href="#" data-bind="click: function() { $data.deleteTable($root.keys.AccountApiKey, $root.keys.DatabaseApiKey); }"><i class="fa fa-trash fa-fw"></i> Delete Procedure</a></li>
+                                        </ul>
                                     </div>
+                                </div>
+                            </div>
+
+                            <div class="dr-table-props">
+                                <div class="dr-table-prop">
+                                    <div class="dr-table-prop-label">Display Name</div>
+                                    <span data-bind="editable: DisplayName"></span>
+                                </div>
+                                <div class="dr-table-prop">
+                                    <div class="dr-table-prop-label">Schema Name</div>
+                                    <span data-bind="editable: SchemaName"></span>
+                                </div>
+                            </div>
+
+                            <div class="dr-table-cols-head">
+                                <div class="fw-semibold">Parameters <span class="badge rounded-pill text-bg-light border ms-1" data-bind="text: Parameters().length"></span></div>
+                            </div>
+                            <div class="dr-table-cols">
+                                <div class="text-muted small px-4 py-3" data-bind="visible: Parameters().length == 0">This procedure has no parameters.</div>
+                                <!-- ko foreach: Parameters -->
+                                <div class="dr-col-row">
+                                    <i class="fa fa-sign-in dr-col-lead" title="Parameter"></i>
+                                    <div class="dr-col-main">
+                                        <span class="dr-col-name" data-bind="editable: DisplayName, attr: { title: 'DB field is ' + ParameterName() }"></span>
+                                        <span class="dr-col-db" data-bind="text: ParameterName"></span>
+                                    </div>
+                                    <div class="dr-col-tags">
+                                        <span class="dr-tag dr-tag-type" data-bind="text: ParameterDataTypeString"></span>
+                                    </div>
+                                    <button class="btn btn-sm dr-col-options" data-bs-toggle="modal" data-bs-target="#parameter-modal" title="All Parameter options" data-bind="click: $root.editParameter"><i class="fa fa-sliders"></i></button>
+                                </div>
+                                <!-- /ko -->
+                            </div>
+
+                            <div class="dr-table-cols-head border-top">
+                                <div class="fw-semibold">Columns <span class="badge rounded-pill text-bg-light border ms-1" data-bind="text: Columns().length"></span></div>
+                            </div>
+                            <div class="dr-table-cols" data-bind="foreach: Columns">
+                                <div class="dr-col-row">
+                                    <i class="fa fa-columns dr-col-lead" title="Column"></i>
+                                    <div class="dr-col-main">
+                                        <span class="dr-col-name" data-bind="editable: DisplayName, attr: { title: 'DB field is ' + ColumnName() }"></span>
+                                        <span class="dr-col-db" data-bind="visible: ColumnName() != DisplayName(), text: ColumnName"></span>
+                                    </div>
+                                    <div class="dr-col-tags">
+                                        <span class="dr-tag dr-tag-type" data-bind="text: FieldType"></span>
+                                    </div>
+                                    <button class="btn btn-sm dr-col-options" data-bs-toggle="modal" data-bs-target="#column-modal" title="All column options" data-bind="click: $root.selectColumn.bind($data, true)"><i class="fa fa-sliders"></i></button>
                                 </div>
                             </div>
                         </div>
@@ -1073,121 +1165,94 @@
 
         </div>
         <div id="manageaccess" class="tab-pane">
-            <ul class="nav nav-tabs" id="accessTabs" role="tablist">
+            <div class="dr-tables-intro">
+                <h5 class="mb-1">Manage Reports</h5>
+                <p class="text-muted mb-0">Control who can see and change each report and folder, and export or import reports between workspaces.</p>
+            </div>
+            <ul class="nav nav-tabs dr-setup-tabs mb-3" id="accessTabs" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active" id="reports-tab" data-bs-toggle="tab" data-bs-target="#reportsAccess" type="button" role="tab">Reports Access</button>
+                    <button class="nav-link active" id="reports-tab" data-bs-toggle="tab" data-bs-target="#reportsAccess" type="button" role="tab"><i class="fa fa-file-text-o"></i> Reports Access</button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" id="folders-tab" data-bs-toggle="tab" data-bs-target="#foldersAccess" type="button" role="tab">Folders Access</button>
+                    <button class="nav-link" id="folders-tab" data-bs-toggle="tab" data-bs-target="#foldersAccess" type="button" role="tab"><i class="fa fa-folder-o"></i> Folders Access</button>
                 </li>
             </ul>
-            <div class="tab-content mt-3">
+            <div class="tab-content">
                 <div class="tab-pane fade show active" id="reportsAccess" role="tabpanel" aria-labelledby="reports-tab">
-                    <b>Reports Access</b>
-                    <p>You can setup access to individual Reports here</p>
-                    <div class="mb-2 d-flex gap-2">
-                        <div class="mb-2">
-                            <button class="btn btn-sm btn-primary" data-bind="click: function() { exportFoldersReportJson() }">
-                                <span class="fa fa-download"></span> Export Selected Reports
-                            </button>
-                        </div>     
-                        <div class="mb-2">
-                            <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#uploadFileModal">
+                    <div class="dr-tables-toolbar">
+                        <span class="small text-muted">Expand a folder to see its reports. Check reports to export them.</span>
+                        <div class="dr-tables-toolbar-actions">
+                            <button class="btn btn-sm btn-light border" data-bs-toggle="modal" data-bs-target="#uploadFileModal">
                                 <span class="fa fa-upload"></span> Import Reports
                             </button>
-                        </div>
-                        <div class="mb-2">
+                            <button class="btn btn-sm btn-light border" data-bind="click: function() { exportFoldersReportJson() }">
+                                <span class="fa fa-download"></span> Export Selected
+                            </button>
                             <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#searchModal">
                                 <span class="fa fa-tasks"></span> Bulk Actions
                             </button>
                         </div>
                     </div>
-                    <hr />
-                    <div data-bind="foreach: reportsAndFolders" class="list-group">
-                        <div class="list-group-item">
-                            <div class="d-flex justify-content-between">
-                                <div>
-                                    <input type="checkbox" class="form-check-input"
-                                           data-bind="checked: allReportsSelected">
-                                    <label data-bind="style: { paddingLeft: (depth * 20) + 'px' }">
-                                        <a data-bs-toggle="collapse" data-bind="attr: {href: '#folder-' + folderId }">
-                                            <i class="fa fa-folder"></i>&nbsp;<span data-bind="text: folder"></span>
-                                        </a>
-                                    <span class="text-muted small ms-2" data-bind="visible: depth > 0, text: folderPath"></span>
-                                    </label>
-                                </div>
+                    <div class="dr-table-detail" data-bind="foreach: reportsAndFolders">
+                        <div class="dr-tree-folder">
+                            <div class="dr-tree-row" data-bs-toggle="collapse" role="button" data-bind="attr: { 'data-bs-target': '#folder-' + folderId }, style: { paddingLeft: (16 + depth * 22) + 'px' }">
+                                <input type="checkbox" class="form-check-input mt-0" title="Select all reports in this folder" data-bind="checked: allReportsSelected, clickBubble: false" onclick="event.stopPropagation()">
+                                <i class="fa fa-chevron-right dr-tree-chevron"></i>
+                                <i class="fa fa-folder dr-tree-folder-icon"></i>
+                                <span class="fw-semibold" data-bind="text: folder"></span>
+                                <span class="badge rounded-pill text-bg-light border" data-bind="text: reports.length"></span>
+                                <span class="dr-tree-path" data-bind="visible: depth > 0, text: folderPath"></span>
                             </div>
-                            <div class="collapse" data-bind="attr: {id: 'folder-' + folderId }">
-                                <div data-bind="if: reports.length == 0">
-                                    No Reports found in this folder
+                            <div class="collapse dr-tree-children" data-bind="attr: { id: 'folder-' + folderId }">
+                                <div class="text-muted small py-2" data-bind="if: reports.length == 0, style: { paddingLeft: (62 + depth * 22) + 'px' }">
+                                    No reports in this folder
                                 </div>
-                                <ul class="list-group" data-bind="foreach: reports">
-                                    <li class="list-group-item">
-                                        <div class="row">
-                                            <div class="col-md-6">
-                                                <div class="form-check">
-                                                    <input class="form-check-input" type="checkbox" data-bind="checked: isSelected" />
-                                                    <label class="list-group-item-heading">
-                                                        <span class="fa" data-bind="css: reportTypeIcon(reportType)" style="color: #808080"></span>
-                                                        <span data-bind="text: reportName"></span>
-                                                    </label>
-                                                </div>
-                                                <div class="small text-muted" data-bind="text: reportDescription"></div>
-                                            </div>
-                                            <div class="col-md-5">
-                                                <div class="d-flex flex-wrap gap-1 align-items-center small">
-                                                    <div data-bind="template: { name: 'access-badges', data: $data }"></div>
-                                                </div>
-                                            </div>
-                                            <div class="col-md-1 text-end">
-                                                <button type="button" class="btn btn-sm btn-outline-secondary" title="Manage Access" data-bind="click: function() { $root.openAccessModal($data, false); }"><i class="fa fa-key"></i></button>
-                                            </div>
-                                        </div>
-                                    </li>
-                                </ul>
+                                <!-- ko foreach: reports -->
+                                <div class="dr-tree-row dr-tree-report" data-bind="style: { paddingLeft: (40 + $parent.depth * 22) + 'px' }">
+                                    <input class="form-check-input mt-0" type="checkbox" data-bind="checked: isSelected" />
+                                    <span class="fa dr-tree-report-icon" data-bind="css: reportTypeIcon(reportType)"></span>
+                                    <div class="dr-tree-report-text">
+                                        <div data-bind="text: reportName"></div>
+                                        <div class="small text-muted text-truncate" data-bind="visible: reportDescription, text: reportDescription"></div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-light border dr-tree-action" title="Manage Access" data-bind="click: function() { $root.openAccessModal($data, false); }"><i class="fa fa-key"></i> Access</button>
+                                    <div class="d-flex flex-wrap gap-1 align-items-center small dr-tree-badges">
+                                        <div data-bind="template: { name: 'access-badges', data: $data }"></div>
+                                    </div>
+                                </div>
+                                <!-- /ko -->
                             </div>
                         </div>
                     </div>
                 </div>
                 <div class="tab-pane fade" id="foldersAccess" role="tabpanel" aria-labelledby="folders-tab">
-                    <b>Folders Access</b>
-                    <p>You can setup access to individual Folders here</p>
-                    <hr />
-                    <div data-bind="foreach: Folders" class="list-group">
-                        <div class="list-group-item">
-                            <div class="d-flex justify-content-between">
-                                <div>
-                                    <a data-bs-toggle="collapse" data-bind="attr: {href: '#folderAccess-' + Id }, style: { paddingLeft: ((Depth || 0) * 20) + 'px' }">
-                                        <i class="fa fa-folder"></i>&nbsp;<span data-bind="text: FolderName"></span>
-                                    </a>
-                                    <span class="text-muted small ms-2" data-bind="visible: (Depth || 0) > 0, text: FolderPath"></span>
-                                </div>
+                    <div class="dr-tables-toolbar">
+                        <span class="small text-muted">Folder access applies to every report inside the folder.</span>
+                    </div>
+                    <div class="dr-table-detail" data-bind="foreach: Folders">
+                        <div class="dr-tree-row" data-bind="style: { paddingLeft: (16 + (Depth || 0) * 22) + 'px' }">
+                            <i class="fa fa-folder dr-tree-folder-icon"></i>
+                            <div class="dr-tree-report-text">
+                                <div class="fw-semibold" data-bind="text: FolderName"></div>
+                                <div class="dr-tree-path" data-bind="visible: (Depth || 0) > 0, text: FolderPath"></div>
                             </div>
-                            <div class="collapse" data-bind="attr: {id: 'folderAccess-' + Id }">
-                                <div class="row align-items-center py-2">
-                                    <div class="col-md-10">
-                                        <div class="d-flex flex-wrap gap-1 align-items-center small">
-                                            <div data-bind="template: { name: 'access-badges', data: $data }"></div>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-2 text-end">
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Manage Access" data-bind="click: function() { $root.openAccessModal($data, true); }"><i class="fa fa-key"></i> Manage Access</button>
-                                    </div>
-                                </div>
+                            <button type="button" class="btn btn-sm btn-light border dr-tree-action" title="Manage Access" data-bind="click: function() { $root.openAccessModal($data, true); }"><i class="fa fa-key"></i> Access</button>
+                            <div class="d-flex flex-wrap gap-1 align-items-center small dr-tree-badges">
+                                <div data-bind="template: { name: 'access-badges', data: $data }"></div>
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div class="modal" id="setup-access-modal" tabindex="-1" role="dialog" aria-hidden="true">
+            <div class="modal fade dr-side-modal" id="setup-access-modal" tabindex="-1" role="dialog" aria-hidden="true">
                 <div class="modal-dialog modal-lg" role="document">
                     <div class="modal-content">
                         <div class="modal-header">
                             <h5 class="modal-title"><i class="fa fa-key"></i> Manage Access <span class="text-muted ms-1" data-bind="text: accessTargetName"></span></h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
-                        <div class="modal-body">
+                        <div class="modal-body manage-access-body">
                             <div data-bind="if: accessTarget()">
                                 <div data-bind="template: { name: 'manage-access-template', data: $root.manageAccess }"></div>
                             </div>
@@ -1397,10 +1462,11 @@
             </div>
         </div>
     </div>
+    </div>
 </div>
 
 <!-- Modal -->
-<div class="modal" id="column-modal" role="dialog" tabindex="-1">
+<div class="modal fade dr-side-modal" id="column-modal" role="dialog" tabindex="-1">
     <div class="modal-dialog" role="document">
         <div class="modal-content" data-bind="with: editColumn()">
             <div class="modal-header">
@@ -1457,31 +1523,23 @@
                             </div>
                             <div class="control-group" data-bind="if: $root.isStoredProcColumn() == false">
                                 <div class="form-group row">
-                                    <label class="col-md-3 col-sm-3 control-label" for="Primary_Key" data-bind="">Primary Key</label>
-                                    <div class="col-md-6 col-sm-6">
-                                        <div class="checkbox">
-                                            <label>
-                                                <input class="check-box" data-val="true" data-val-required="The PrimaryKey field is required." id="PrimaryKey" name="PrimaryKey" type="checkbox" value="true" data-bind="checked:PrimaryKey"><input name="PrimaryKey" type="hidden" value="false">
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-3 col-sm-3">
-                                        <span class="field-validation-valid help-inline indent" data-valmsg-for="PrimaryKey" data-valmsg-replace="true"></span>
+                                    <div class="col-12">
+                                        <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                            <input class="form-check-input mt-0" role="switch" data-val="true" data-val-required="The PrimaryKey field is required." id="PrimaryKey" name="PrimaryKey" type="checkbox" value="true" data-bind="checked:PrimaryKey"><input name="PrimaryKey" type="hidden" value="false">
+                                            <span class="form-check-label">Primary Key</span>
+                                            <span class="field-validation-valid help-inline indent" data-valmsg-for="PrimaryKey" data-valmsg-replace="true"></span>
+                                        </label>
                                     </div>
                                 </div>
                             </div>
                             <div class="control-group">
                                 <div class="form-group row">
-                                    <label class="col-md-3 col-sm-3 control-label" data-bind="">Do Not Display</label>
-                                    <div class="col-md-6 col-sm-6">
-                                        <div class="checkbox">
-                                            <label>
-                                                <input class="check-box" data-val="true" type="checkbox" value="true" data-bind="checked:DoNotDisplay">
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-3 col-sm-3">
-                                        <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="If this is checked, the column will not be displayed on Report Designer, but can still be used on Global Data Filters"></span>
+                                    <div class="col-12">
+                                        <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                            <input class="form-check-input mt-0" role="switch" data-val="true" type="checkbox" value="true" data-bind="checked:DoNotDisplay">
+                                            <span class="form-check-label">Do Not Display</span>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="If this is checked, the column will not be displayed on Report Designer, but can still be used on Global Data Filters"></span>
+                                        </label>
                                     </div>
                                 </div>
                             </div>
@@ -1501,39 +1559,34 @@
                         <div role="tabpanel" class="tab-pane" id="column-filter">
                             <div class="control-group" data-bind="if: $root.isStoredProcColumn() == false">
                                 <div class="form-group row">
-                                    <label class="col-md-4 col-sm-4 control-label" data-bind="">Require Filter if Column is selected</label>
-                                    <div class="col-md-6 col-sm-6">
-                                        <div class="checkbox">
-                                            <label>
-                                                <input class="check-box" data-val="true" type="checkbox" value="true" data-bind="checked:ForceFilter">
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-2 col-sm-2">
-                                        <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="If this is checked, the column will always require the user to pick a filtered value"></span>
+                                    <div class="col-12">
+                                        <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                            <input class="form-check-input mt-0" role="switch" data-val="true" type="checkbox" value="true" data-bind="checked:ForceFilter">
+                                            <span class="form-check-label">Require Filter if Column is selected</span>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="If this is checked, the column will always require the user to pick a filtered value"></span>
+                                        </label>
                                     </div>
                                 </div>
                             </div>
                             <div class="control-group" data-bind="if: $root.isStoredProcColumn() == false">
                                 <div class="form-group row">
-                                    <label class="col-md-4 col-sm-4 control-label" data-bind="">Require Filter if Table is selected</label>
-                                    <div class="col-md-6 col-sm-6">
-                                        <div class="checkbox">
-                                            <label>
-                                                <input class="check-box" data-val="true" type="checkbox" value="true" data-bind="checked:ForceFilterForTable">
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-2 col-sm-2">
-                                        <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="If this is checked, the report will always require the user to pick a filter value if user picks the column in report"></span>
+                                    <div class="col-12">
+                                        <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                            <input class="form-check-input mt-0" role="switch" data-val="true" type="checkbox" value="true" data-bind="checked:ForceFilterForTable">
+                                            <span class="form-check-label">Require Filter if Table is selected</span>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="If this is checked, the report will always require the user to pick a filter value if user picks the column in report"></span>
+                                        </label>
                                     </div>
                                 </div>
                             </div>
                             <div class="control-group" data-bind="if: FieldType() == 'DateTime'">
                                 <div class="form-group row">
-                                    <label class="col-md-4 col-sm-4 control-label" data-bind="">Restrict Filter Date Range</label>
-                                    <div class="col-md-1 col-sm-1">
-                                        <input class="check-box" type="checkbox" data-bind="checked: restrictDateRangeFilter" />
+                                    <div class="col-auto">
+                                        <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                            <input class="form-check-input mt-0" role="switch" type="checkbox" data-bind="checked: restrictDateRangeFilter" />
+                                            <span class="form-check-label">Restrict Filter Date Range</span>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="If this is selected, user will not be able to pick date range larger than this selection"></span>
+                                        </label>
                                     </div>
                                     <div class="col-md-2 col-sm-2" data-bind="if: restrictDateRangeFilter">
                                         <input class="form-control" type="number" data-bind="value: restrictDateRangeNumber" />
@@ -1545,25 +1598,18 @@
                                             <option value="Years">Year(s)</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-2 col-sm-2">
-                                        <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="If this is selected, user will not be able to pick date range larger than this selection"></span>
-                                    </div>
                                 </div>
                             </div>
                         </div>
                         <div role="tabpanel" class="tab-pane" id="column-foreign">
                             <div class="control-group" data-bind="if: $root.isStoredProcColumn() == false">
                                 <div class="form-group row">
-                                    <label class="col-md-3 col-sm-3 control-label" data-bind="">Foreign Key</label>
-                                    <div class="col-md-6 col-sm-6">
-                                        <div class="checkbox">
-                                            <label>
-                                                <input class="check-box" data-val="true" data-val-required="The ForeignKey field is required." id="ForeignKey" name="ForeignKey" type="checkbox" value="true" data-bind="checked:ForeignKey"><input name="ForeignKey" type="hidden" value="false">
-                                            </label>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-3 col-sm-3">
-                                        <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Foreign keys allows friendly selection in Filters using a Dropdown List"></span>
+                                    <div class="col-12">
+                                        <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                            <input class="form-check-input mt-0" role="switch" data-val="true" data-val-required="The ForeignKey field is required." id="ForeignKey" name="ForeignKey" type="checkbox" value="true" data-bind="checked:ForeignKey"><input name="ForeignKey" type="hidden" value="false">
+                                            <span class="form-check-label">Foreign Key</span>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Foreign keys allows friendly selection in Filters using a Dropdown List"></span>
+                                        </label>
                                     </div>
                                 </div>
                             </div>
@@ -1620,16 +1666,12 @@
                             <div data-bind="if: ForeignKey">
                                 <div class="control-group">
                                     <div class="form-group row">
-                                        <label class="col-md-3 col-sm-3 control-label">Only for Filter?</label>
-                                        <div class="col-md-6 col-sm-6">
-                                            <div class="checkbox">
-                                                <label>
-                                                    <input class="check-box" type="checkbox" data-bind="checked:ForeignFilterOnly">
-                                                </label>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-3 col-sm-3">
-                                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Check this option if you would like to use this for Filtering only, and not for SQL Joins"></span>
+                                        <div class="col-12">
+                                            <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                                <input class="form-check-input mt-0" role="switch" type="checkbox" data-bind="checked:ForeignFilterOnly">
+                                                <span class="form-check-label">Only for Filter?</span>
+                                                <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Check this option if you would like to use this for Filtering only, and not for SQL Joins"></span>
+                                            </label>
                                         </div>
                                     </div>
                                 </div>
@@ -1639,16 +1681,12 @@
                                 </div>
                                 <div class="control-group">
                                     <div class="form-group row">
-                                        <label class="col-md-3 col-sm-3 control-label">Setup Foreign Key Parent?</label>
-                                        <div class="col-md-6 col-sm-6">
-                                            <div class="checkbox">
-                                                <label>
-                                                    <input class="check-box" type="checkbox" data-bind="checked:ForeignParentKey">
-                                                </label>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-3 col-sm-3">
-                                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Foreign keys parent allows cascading dropdown selection in Filters"></span>
+                                        <div class="col-12">
+                                            <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                                <input class="form-check-input mt-0" role="switch" type="checkbox" data-bind="checked:ForeignParentKey">
+                                                <span class="form-check-label">Setup Foreign Key Parent?</span>
+                                                <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Foreign keys parent allows cascading dropdown selection in Filters"></span>
+                                            </label>
                                         </div>
                                     </div>
                                 </div>
@@ -1700,37 +1738,32 @@
                                 </div>
                                 <!--<div class="control-group">
                                     <div class="form-group row">
-                                        <label class="col-md-3 col-sm-3 control-label">Require Foreign Key Parent?</label>
-                                        <div class="col-md-6 col-sm-6">
-                                            <div class="checkbox">
-                                                <label>
-                                                    <input class="check-box" type="checkbox" data-bind="checked:ForeignParentRequired">
-                                                </label>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-3 col-sm-3">
-                                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Foreign keys parent can be optional or set to required for cascading filters"></span>
+                                        <div class="col-12">
+                                            <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                                                <input class="form-check-input mt-0" role="switch" type="checkbox" data-bind="checked:ForeignParentRequired">
+                                                <span class="form-check-label">Require Foreign Key Parent?</span>
+                                                <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Foreign keys parent can be optional or set to required for cascading filters"></span>
+                                            </label>
                                         </div>
                                     </div>
                                 </div>-->
                             </div>
                         </div>
                     </div>
-                    <div class="modal-footer">
-                        <button class="btn btn-secondary" title="Manage Role Access" data-bs-toggle="modal" data-bs-target="#role-access-modal" data-bind="click: $root.selectAllowedRoles">
-                            <i class="fa fa-user"></i>Manage Role Access
-                        </button>
-                        @* <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" data-bind="click: function(){$root.saveColumn()}">Done</button> *@
-                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Done</button>
-                    </div>
                 </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" title="Manage Role Access" data-bs-toggle="modal" data-bs-target="#role-access-modal" data-bind="click: $root.selectAllowedRoles">
+                    <i class="fa fa-user"></i> Manage Role Access
+                </button>
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Done</button>
             </div>
         </div>
     </div>
 </div>
 
 
-<div class="modal" id="import-joins-modal" tabindex="-1" role="dialog">
+<div class="modal fade dr-side-modal" id="import-joins-modal" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content">
             <div class="modal-header">
@@ -1761,7 +1794,7 @@
     </div>
 </div>
 
-<div class="modal" id="joinModal" tabindex="-1" role="dialog">
+<div class="modal fade dr-side-modal dr-side-wide" id="joinModal" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content">
             <div class="modal-header">
@@ -1778,61 +1811,77 @@
 </div>
 
 
-<div class="modal" id="procedure-modal" role="dialog" tabindex="-2">
+<div class="modal fade dr-side-modal dr-side-wide" id="procedure-modal" role="dialog" tabindex="-2">
     <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content ">
             <div class="modal-header">
-                <h4 class="modal-title">Add Stored Proc</h4>
+                <h5 class="modal-title"><i class="fa fa-code"></i> Add Stored Procedures</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <div class="row">
-                    <label class="col-md-2 control-label">
-                        Search for
-                    </label>
-                    <div class="col-md-6">
-                        <input type="text" class="form-control" data-bind="value: searchProcedureTerm" placeholder="Search stored procedures by name" />
-                    </div>
-                    <div class="col-md-2">
-                        <button class="btn btn-primary" data-bind="click: searchStoredProcedure">Search</button>
-                    </div>
+                <p class="text-muted small mb-3">
+                    Find stored procedures in your database and add them so users can run them as reports.
+                    Expand one to rename it or its columns before adding, and set default values for its parameters.
+                </p>
+                <div class="input-group mb-3">
+                    <span class="input-group-text bg-white"><i class="fa fa-search text-muted"></i></span>
+                    <input type="text" class="form-control" placeholder="Search stored procedures by name"
+                           data-bind="textInput: searchProcedureTerm, event: { keydown: function (d, e) { if (e.key === 'Enter') { searchStoredProcedure(); return false; } return true; } }" />
+                    <button class="btn btn-primary" data-bind="click: searchStoredProcedure">Search</button>
                 </div>
-                <br />
-                <div class="menu g-3" style="margin-left: 20px;" data-bind="foreach: foundProcedures">
-                    <div class="menu-category card" style="float:left">
-                        <div class="card-header clearfix" style="">
-                            <div class="pull-left">
-                                <label>
-                                    <span data-bind="text: TableName"></span>
-                                    <span class="label-xs">Procedure</span>
-                                </label>
-                                <button class="btn btn-sm" title="Save this Procedure" data-bind="click: function(){$root.saveProcedure($data.TableName, true);}">
-                                    <span class="fa fa-save"></span>
-                                </button>
-                            </div>
-                            <a class="pull-right" data-bs-toggle="collapse" data-bind="attr: {'data-bs-target': '#sp_'+$index()}">
-                                <span class="fa fa-chevron-down"></span>
-                            </a>
-                        </div>
-                        <div data-bind="attr: {id: 'sp_'+$index()}" class="panel-collapse collapse in">
-                            <div class="card-body">
-                                Display Name<br />
-                                <span data-bind="editable: DisplayName"></span>
-                                <label class="small">Columns</label>
 
-                                <div class="list-group" data-bind="foreach: Columns">
-                                    <div class="list-group-item">
-                                        <span data-bind="editable: DisplayName"></span>
-                                        <span class="badge text-bg-info text-white" data-bind="text: FieldType"></span>
+                <div class="small text-muted mb-2" data-bind="visible: foundProcedures().length > 0">
+                    <span data-bind="text: foundProcedures().length"></span> found
+                </div>
+                <div class="dr-cat-list" data-bind="visible: foundProcedures().length > 0, foreach: foundProcedures">
+                    <div class="dr-proc-found">
+                        <div class="dr-tree-row" role="button" data-bs-toggle="collapse" aria-expanded="false" data-bind="attr: { 'data-bs-target': '#sp_' + $index() }">
+                            <i class="fa fa-chevron-right dr-tree-chevron"></i>
+                            <i class="fa fa-code dr-tree-report-icon"></i>
+                            <div class="dr-tree-report-text">
+                                <div class="fw-semibold text-truncate" data-bind="text: TableName"></div>
+                                <div class="small text-muted">
+                                    <span data-bind="text: ko.unwrap(Parameters).length"></span> parameters,
+                                    <span data-bind="text: ko.unwrap(Columns).length"></span> columns
+                                </div>
+                            </div>
+                            <!-- ko if: $root.Procedures.savedProcedures().some(function (x) { return ko.unwrap(x.TableName) === ko.unwrap($data.TableName); }) -->
+                            <span class="badge rounded-pill text-bg-light border"><i class="fa fa-check text-success"></i> Added</span>
+                            <button class="btn btn-sm btn-light border" title="Save changes to this procedure" data-bind="click: function () { $root.saveProcedure($data.TableName, true); }, clickBubble: false"><i class="fa fa-floppy-o"></i> Update</button>
+                            <!-- /ko -->
+                            <!-- ko ifnot: $root.Procedures.savedProcedures().some(function (x) { return ko.unwrap(x.TableName) === ko.unwrap($data.TableName); }) -->
+                            <button class="btn btn-sm btn-primary" title="Add this procedure" data-bind="click: function () { $root.saveProcedure($data.TableName, true); }, clickBubble: false"><i class="fa fa-plus"></i> Add</button>
+                            <!-- /ko -->
+                        </div>
+                        <div class="collapse" data-bind="attr: { id: 'sp_' + $index() }">
+                            <div class="dr-proc-found-body">
+                                <label class="form-label small fw-semibold mb-1">Display Name</label>
+                                <input type="text" class="form-control form-control-sm mb-3" data-bind="value: DisplayName" />
+
+                                <div class="dr-tables-section-label">Parameters</div>
+                                <div class="small text-muted mb-2" data-bind="visible: ko.unwrap(Parameters).length === 0">No parameters</div>
+                                <div class="dr-cat-list" data-bind="visible: ko.unwrap(Parameters).length > 0, foreach: Parameters">
+                                    <div class="dr-col-row">
+                                        <i class="fa fa-sign-in dr-col-lead"></i>
+                                        <div class="dr-col-main">
+                                            <span data-bind="editable: DisplayName"></span>
+                                            <span class="dr-tag" data-bind="text: ParameterDataTypeString"></span>
+                                        </div>
+                                        <div class="ms-auto small text-muted d-flex align-items-center gap-1">
+                                            Default: <span data-bind="editable: ParameterValue"></span>
+                                        </div>
                                     </div>
                                 </div>
-                                <label class="small">Parameters</label>
 
-                                <div class="list-group" data-bind="foreach: Parameters">
-                                    <div class="list-group-item">
-                                        <span data-bind="editable: DisplayName"></span>
-                                        <span class="badge text-bg-info text-white" data-bind="text: ParameterDataTypeString"></span><br />
-                                        Default Value: <span data-bind="editable: ParameterValue"></span>
+                                <div class="dr-tables-section-label mt-3">Columns</div>
+                                <div class="small text-muted" data-bind="visible: ko.unwrap(Columns).length === 0">No columns returned</div>
+                                <div class="dr-cat-list mb-0" data-bind="visible: ko.unwrap(Columns).length > 0, foreach: Columns">
+                                    <div class="dr-col-row">
+                                        <i class="fa fa-columns dr-col-lead"></i>
+                                        <div class="dr-col-main">
+                                            <span data-bind="editable: DisplayName"></span>
+                                            <span class="dr-tag" data-bind="text: FieldType"></span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -1847,7 +1896,7 @@
     </div>
 </div>
 
-<div class="modal" id="parameter-modal" role="dialog" tabindex="-1">
+<div class="modal fade dr-side-modal" id="parameter-modal" role="dialog" tabindex="-1">
     <div class="modal-dialog" role="document">
         <div class="modal-content" data-bind="with: editParameter()">
             <div class="modal-header">
@@ -1962,41 +2011,54 @@
     </div>
 </div>
 
-    <div class="modal" id="role-access-modal" role="dialog" tabindex="-2">
+    <div class="modal fade dr-side-modal" id="role-access-modal" role="dialog" tabindex="-2">
         <div class="modal-dialog" role="document">
             <div class="modal-content" data-bind="with: editAllowedRoles">
                 <div class="modal-header">
-                    <h4 class="modal-title">Manage Access by Roles</h4>
+                    <h5 class="modal-title"><i class="fa fa-user-circle-o"></i> Role Access</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <p>Choose User Roles that will have Access</p>
-                    <p class="small">Note: All Users will have access if no restricted roles are setup</p>
+                    <p class="mb-3">
+                        Choose which user roles can use
+                        <b data-bind="text: ko.unwrap($data.DisplayName) || ko.unwrap($data.TableName) || ko.unwrap($data.ColumnName) || 'this item'"></b>
+                        in reports.
+                    </p>
+                    <div class="dr-help-box mb-3" data-bind="css: { 'dr-help-muted': AllowedRoles().length > 0 }">
+                        <i class="fa" data-bind="css: AllowedRoles().length === 0 ? 'fa-globe' : 'fa-lock'"></i>
+                        <div data-bind="if: AllowedRoles().length === 0">
+                            <b>Everyone has access.</b> No roles are selected, so all users can see it. Select one or more roles to restrict it.
+                        </div>
+                        <div data-bind="if: AllowedRoles().length > 0">
+                            <b>Restricted.</b> Only users in the <span data-bind="text: AllowedRoles().length === 1 ? 'selected role' : AllowedRoles().length + ' selected roles'"></span> can see it. Clear all roles to give everyone access again.
+                        </div>
+                    </div>
                     <div data-bind="if: $root.allRoles().length === 0">
-                        <div class="alert alert-warning">
-                            <strong>No roles available.</strong> Please add roles first.
+                        <div class="alert alert-warning small">
+                            <strong>No roles found.</strong> Roles come from your application's user setup. Add roles there first.
                         </div>
                     </div>
                     <div data-bind="if: $root.allRoles().length > 0">
-                        <div class="list-group" data-bind="foreach: $root.allRoles">
-                            <div class="list-group-item" style="padding: 2px 10px;">
-                                <label>
-                                    <input type="checkbox"
-                                           data-bind="value: $data,
-                                      checked: $root.editAllowedRoles().AllowedRoles" />
-                                    <span data-bind="text: $data"></span>
-                                </label>
-                            </div>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="form-label fw-semibold mb-0">Roles</span>
+                            <a href="#" class="small" data-bind="visible: AllowedRoles().length > 0, click: function () { AllowedRoles.removeAll(); }">Clear all</a>
                         </div>
+                        <div class="dr-cat-list" data-bind="foreach: $root.allRoles">
+                            <label class="dr-cat-row form-check form-switch dr-switch mb-0">
+                                <input class="form-check-input mt-0" type="checkbox" role="switch" data-bind="value: $data, checked: $root.editAllowedRoles().AllowedRoles" />
+                                <span class="dr-cat-name fw-normal" data-bind="text: $data"></span>
+                            </label>
+                        </div>
+                        <div class="form-text">Changes apply when you save the table or procedure.</div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Done</button>
+                    <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Done</button>
                 </div>
             </div>
         </div>
     </div>
-    <div class="modal" id="category-manage-modal" role="dialog" tabindex="-2">
+    <div class="modal fade dr-side-modal" id="category-manage-modal" role="dialog" tabindex="-2">
         <div class="modal-dialog" role="document">
             <div class="modal-content" data-bind="with: manageCategories">
                 <div class="modal-header">
@@ -2024,67 +2086,55 @@
     </div>
 
 
-<div class="modal" id="category-modal" role="dialog" tabindex="-2">
+<div class="modal fade dr-side-modal" id="category-modal" role="dialog" tabindex="-2">
     <div class="modal-dialog" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <b class="modal-title">Manage Categories</b>
+                <h5 class="modal-title"><i class="fa fa-tags"></i> Manage Categories</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <p>
-                    You can organize the display of tables in the Report Designer by assigning categories here.
+                <p class="text-muted small">
+                    Categories group tables in the Report Designer so users can find them faster. Click a category to edit it.
                 </p>
-                <!-- Table for Categories -->
-                <table class="table table-bordered">
-                    <thead>
-                        <tr>
-                            <th>Category Name</th>
-                            <th>Description</th>
-                            <th>Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody data-bind="foreach: $root.Categories">
-                        <tr>
-                            <td>
-                                <input type="text" data-bind="value: Name, visible: $root.editingCategoryIndex() === $index()" class="form-control" />
-                                <span id="cat-name" data-bind="text: Name, visible: $root.editingCategoryIndex() !== $index(), attr: { id: Id ? 'cat-name-' + Id :undefined }" style="color: #6c757d;"></span>
-                            </td>
-                            <td>
-                                <input type="text" data-bind="value: Description, visible: $root.editingCategoryIndex() === $index()" class="form-control" />
-                                <span id="cat-desc" data-bind="text: Description, visible: $root.editingCategoryIndex() !== $index(), attr: { id: Id ? 'cat-desc-' + Id :undefined }" style="color: #6c757d;"></span>
-                            </td>
-                            <td class="d-flex">
-                                <button class="btn btn-primary btn-sm" data-bind="visible: $root.editingCategoryIndex() !== $index() && Id !== 0, click: function() { $root.toggleEdit($index()) }">
-                                    <i class="fa fa-edit"></i>
-                                </button>
-                                <button class="btn btn-success btn-sm" data-bind="visible: $root.editingCategoryIndex() === $index() && Id !== 0, click: function() { $root.saveCategory($index()) }" style="margin-left: 5px;">
-                                    <i class="fa fa-save"></i>
-                                </button>
-                                <button class="btn btn-danger btn-sm" data-bind="click: $root.removeCategory">
-                                    <i class="fa fa-trash"></i>
-                                </button>
-                            </td>
-                        </tr>
-                    </tbody>
-                    <tfoot>
-                        <tr>
-                            <td>
-                                <input class="form-control" type="text" data-bind="value: $root.newCategoryName" placeholder="Category Name">
-                            </td>
-                            <td>
-                                <input class="form-control" type="text" data-bind="value: $root.newCategoryDescription" placeholder="Description">
-                            </td>
-                            <td>
-                                <button class="btn btn-primary btn-sm" data-bind="click: $root.addCategory">Add</button>
-                            </td>
-                        </tr>
-                    </tfoot>
-                </table>
+                <div class="dr-cat-list">
+                    <div class="text-muted small px-3 py-3" data-bind="visible: $root.Categories().length === 0">No categories yet. Add one below.</div>
+                    <!-- ko foreach: $root.Categories -->
+                    <!-- ko if: $root.editingCategoryIndex() !== $index() -->
+                    <div class="dr-cat-row" title="Click to edit" data-bind="click: function() { $root.toggleEdit($index()) }">
+                        <i class="fa fa-tag dr-cat-icon"></i>
+                        <div class="dr-cat-text">
+                            <div class="dr-cat-name" data-bind="text: Name"></div>
+                            <div class="dr-cat-desc" data-bind="text: Description || 'No description', css: { 'fst-italic': !Description }"></div>
+                        </div>
+                        <i class="fa fa-pencil dr-cat-hover"></i>
+                        <button class="btn btn-sm dr-cat-delete" title="Delete category" data-bind="click: $root.removeCategory, clickBubble: false"><i class="fa fa-trash"></i></button>
+                    </div>
+                    <!-- /ko -->
+                    <!-- ko if: $root.editingCategoryIndex() === $index() -->
+                    <div class="dr-cat-row dr-cat-editing">
+                        <div class="dr-cat-text d-flex flex-column gap-2">
+                            <input type="text" class="form-control form-control-sm" placeholder="Category Name" data-bind="value: Name, hasFocus: true, event: { keydown: function(d, e) { if (e.key === 'Enter') { $root.saveCategory($index()); return false; } return true; } }" />
+                            <input type="text" class="form-control form-control-sm" placeholder="Description (optional)" data-bind="value: Description, event: { keydown: function(d, e) { if (e.key === 'Enter') { $root.saveCategory($index()); return false; } return true; } }" />
+                        </div>
+                        <button class="btn btn-sm btn-primary" title="Done" data-bind="click: function() { $root.saveCategory($index()) }"><i class="fa fa-check"></i> Done</button>
+                    </div>
+                    <!-- /ko -->
+                    <!-- /ko -->
+                </div>
+
+                <div class="dr-cat-add">
+                    <div class="small fw-semibold mb-2">Add a category</div>
+                    <div class="d-flex flex-column gap-2">
+                        <input class="form-control form-control-sm" type="text" data-bind="value: $root.newCategoryName" placeholder="Category Name">
+                        <input class="form-control form-control-sm" type="text" data-bind="value: $root.newCategoryDescription" placeholder="Description (optional)">
+                        <div><button class="btn btn-light border btn-sm" data-bind="click: $root.addCategory"><i class="fa fa-plus"></i> Add Category</button></div>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-primary" data-bind="click: $root.saveCategories">Save</button>
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Done</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" data-bind="click: $root.saveCategories"><i class="fa fa-floppy-o"></i> Save Categories</button>
             </div>
         </div>
     </div>
@@ -2092,7 +2142,7 @@
 
 <div class="clearfix"></div>
 
-<div class="modal" id="connection-setup-modal" tabindex="-1" aria-labelledby="connectionSetupLabel" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="connection-setup-modal" tabindex="-1" aria-labelledby="connectionSetupLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content" data-bind="with: DbConfig">
             <div class="modal-header">
@@ -2205,7 +2255,7 @@
     </div>
 </div>
 
-<div class="modal" id="add-connection-modal" role="dialog">
+<div class="modal fade dr-side-modal" id="add-connection-modal" role="dialog">
     <div class="modal-dialog" role="document">
         <div class="modal-content" data-bind="with: newDataConnection">
             <div class="modal-header">
@@ -2213,8 +2263,6 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <p>Choose User Roles that will have Access</p>
-                <p class="small">Note: All Users will have access if no restricted roles are setup</p>
 
                 <div class="form-group row">
                     <label class="col-md-3 col-sm-3 control-label">Connection Name</label>
@@ -2232,14 +2280,12 @@
                     </div>
                 </div>
                 <div class="form-group row" data-bind="visible: $root.editingDataConnection">
-                    <div class="check-box col-md-9 col-sm-9">
-                        <label>
-                            <input type="checkbox" data-bind="checked: UseSchema">
-                            Use Schema
+                    <div class="col-12">
+                        <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                            <input class="form-check-input mt-0" role="switch" type="checkbox" data-bind="checked: UseSchema">
+                            <span class="form-check-label">Use Schema</span>
+                            <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Use Schema in SQL when building query"></span>
                         </label>
-                    </div>
-                    <div class="col-md-3 col-sm-3">
-                        <span data-bs-toggle="tooltip" data-bs-placement="right" class="fa fa-question-circle helptip" title="Use Schema in SQL when building query"></span>
                     </div>
                 </div>
                 <div class="form-group row">
@@ -2256,10 +2302,10 @@
                 </div>
 
                 <div class="form-group row" data-bind="hidden: $root.editingDataConnection">
-                    <div class="check-box col-md-12">
-                        <label>
-                            <input type="checkbox" data-bind="checked: copySchema">
-                            Copy Schema from existing Connection
+                    <div class="col-12">
+                        <label class="form-check form-switch dr-switch d-flex align-items-center gap-2 mb-0 ps-0">
+                            <input class="form-check-input mt-0" role="switch" type="checkbox" data-bind="checked: copySchema">
+                            <span class="form-check-label">Copy Schema from existing Connection</span>
                         </label>
                     </div>
                 </div>
@@ -2279,7 +2325,7 @@
 </div>
 <div class="clearfix"></div>
 
-<div class="modal" id="data-preview-modal" tabindex="-1" role="dialog" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="data-preview-modal" tabindex="-1" role="dialog" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content" data-bind="with: previewData">
             <div class="modal-header">
@@ -2310,19 +2356,58 @@
     </div>
 </div>
 
-<div class="modal" id="custom-sql-modal" tabindex="-1" role="dialog" aria-labelledby="myModalLabel" aria-hidden="true">
+<script type="text/html" id="join-col-filter">
+    <div class="dropdown dr-colfilter" data-bind="with: f">
+        <button type="button" class="dr-colfilter-btn" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" data-bind="css: { active: active }">
+            <span data-bind="text: $parent.title"></span>
+            <span class="dr-colfilter-count" data-bind="visible: selected().length > 0, text: selected().length"></span>
+            <i class="fa fa-filter"></i>
+        </button>
+        <div class="dropdown-menu dr-colfilter-menu">
+            <div class="dr-tables-search mb-2">
+                <i class="fa fa-search"></i>
+                <input type="text" class="form-control form-control-sm" placeholder="Contains..." data-bind="textInput: search">
+            </div>
+            <div class="dr-colfilter-list" data-bind="foreach: visibleValues">
+                <label class="dr-colfilter-item">
+                    <input type="checkbox" class="form-check-input mt-0" data-bind="checked: $parent.selected, checkedValue: $data">
+                    <span class="text-truncate" data-bind="text: $data, attr: { title: $data }"></span>
+                </label>
+            </div>
+            <div class="small text-muted px-1 py-2" data-bind="visible: visibleValues().length === 0">No matches</div>
+            <div class="dr-colfilter-foot">
+                <a href="#" data-bind="click: selectShown, visible: visibleValues().length > 0">Select shown</a>
+                <a href="#" data-bind="click: clear, visible: active">Clear</a>
+            </div>
+            <div class="small text-muted mt-1" data-bind="visible: search() && selected().length === 0">Showing rows that contain "<span data-bind="text: search"></span>"</div>
+        </div>
+    </div>
+</script>
+
+<div class="modal fade dr-side-modal" id="custom-sql-modal" tabindex="-1" role="dialog" aria-labelledby="myModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg" data-bind="with: customSql">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title">Enter Select SQL for your Data</h5>
+                <h5 class="modal-title"><i class="fa fa-code"></i> Custom Table</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <div class="form-group" data-bind="validationElement: customTableName">
-                    <label for="custom-table-name">Custom Table Name</label>
-                    <input type="text" class="form-control" name="customTableName" placeholder="Enter table name" data-bind="textInput: customTableName" required>
+                <div class="dr-help-box mb-3">
+                    <i class="fa fa-info-circle"></i>
+                    <div>
+                        A Custom Table is a <b>SELECT query</b> that shows up in the report designer like any other table.
+                        Use it to pre-join, filter or reshape data so report users get a clean, simple table to pick fields from.
+                        <a href="https://dotnetreport.com/docs/docs/custom-tables.html" target="_blank" rel="noopener">Learn more about Custom Tables <i class="fa fa-external-link"></i></a>
+                    </div>
+                </div>
+
+                <div class="mb-3" data-bind="validationElement: customTableName">
+                    <label class="form-label fw-semibold mb-1" for="custom-table-name">Table Name</label>
+                    <input type="text" id="custom-table-name" class="form-control" name="customTableName" placeholder="e.g. CustomerOrders" data-bind="textInput: customTableName" required>
+                    <div class="form-text">Internal name for this table, no spaces. After saving, set a friendly Display Name (spaces allowed) that users see in the report designer.</div>
                     <div class="invalid-feedback">Custom Table Name is required.</div>
                 </div>
+
                 <div data-bind="visible: useAi">
                     <p id="query-input" class="query-input">
                         Show me&nbsp;
@@ -2332,21 +2417,57 @@
                     <hr />
                 </div>
 
-                <div class="form-group" data-bind="validationElement: customSql">
-                    <label for="custom-sql">Custom SQL</label> |
-                    <label>
-                        <input type="checkbox" data-bind="checked: dynamicColumns">
-                        <span title="Setup a table that returns dynamic columns to pick from">Table with Dynamic Columns</span>
-                    </label> |
-                    <a href="#" data-bind="click: beautifySql">Beautify Sql</a>
-                    <textarea class="form-control" style="height: 240px;" name="customSql" data-bind="textInput: customSql" required></textarea>
-                    <div class="invalid-feedback">Custom SQL is required.</div>
+                <div class="form-label fw-semibold mb-1">Table Type</div>
+                <div class="dr-choice-grid mb-3">
+                    <div class="dr-choice" role="button" tabindex="0" data-bind="css: { active: !dynamicColumns() }, click: function () { dynamicColumns(false); }">
+                        <div class="dr-choice-title"><i class="fa fa-table"></i> Standard query</div>
+                        <div class="dr-choice-text">Every column your SELECT returns becomes a field. Best for most cases.</div>
+                    </div>
+                    <div class="dr-choice" role="button" tabindex="0" data-bind="css: { active: dynamicColumns() }, click: function () { dynamicColumns(true); }">
+                        <div class="dr-choice-title"><i class="fa fa-columns"></i> Dynamic columns</div>
+                        <div class="dr-choice-text">For user or tenant defined fields stored as rows (one row per record per field).</div>
+                    </div>
+                </div>
 
-                    <div data-bind="if: dynamicColumns">
-                        <label>Add SQL code to use the dynamic column</label>
-                        <textarea class="form-control" style="height: 240px;" name="columnTranslation" data-bind="textInput: columnTranslation" required></textarea>
-                        <label>Pick Values Table</label>
-                        <select class="form-select input-medium" data-bind="options: $root.Tables.availableTables, optionsText: 'DisplayName', optionsValue: 'Id', optionsCaption: 'Choose Values Table...', value: dynamicValuesTableId"></select>
+                <div data-bind="validationElement: customSql">
+                    <div class="d-flex align-items-end justify-content-between mb-1">
+                        <label class="form-label fw-semibold mb-0" for="custom-sql">
+                            <span data-bind="visible: dynamicColumns" class="dr-step">1</span>
+                            <span data-bind="text: dynamicColumns() ? 'Field list query' : 'SELECT query'"></span>
+                        </label>
+                        <a href="#" class="small" data-bind="click: beautifySql"><i class="fa fa-magic"></i> Beautify SQL</a>
+                    </div>
+                    <textarea id="custom-sql" class="form-control dr-sql" style="height: 180px;" name="customSql" required
+                              data-bind="textInput: customSql, attr: { placeholder: dynamicColumns() ? 'SELECT FieldName FROM CustomFields' : 'SELECT o.OrderId, o.OrderDate, c.CompanyName\nFROM Orders o\nJOIN Customers c ON c.CustomerId = o.CustomerId' }"></textarea>
+                    <div class="form-text" data-bind="visible: !dynamicColumns()">Must start with SELECT. Give each column a clear alias, it becomes the field name.</div>
+                    <div class="form-text" data-bind="visible: dynamicColumns">Return <b>one row per custom field</b>. The first column is used as the field name, e.g. "Favorite Product", "Loyalty Points".</div>
+                    <div class="invalid-feedback">Custom SQL is required.</div>
+                </div>
+
+                <div data-bind="if: dynamicColumns">
+                    <div class="mt-3">
+                        <div class="d-flex align-items-end justify-content-between mb-1">
+                            <label class="form-label fw-semibold mb-0"><span class="dr-step">2</span> Value expression</label>
+                            <a href="#" class="small" data-bind="click: function () { columnTranslation(&quot;MAX(CASE WHEN [CustomFieldValues].FieldName = '{column}' THEN [CustomFieldValues].Value END)&quot;); }">Use example</a>
+                        </div>
+                        <textarea class="form-control dr-sql" style="height: 110px;" name="columnTranslation" required
+                                  placeholder="MAX(CASE WHEN [CustomFieldValues].FieldName = '{column}' THEN [CustomFieldValues].Value END)"
+                                  data-bind="textInput: columnTranslation"></textarea>
+                        <div class="form-text">The SQL used for each dynamic field a user picks. <code>{column}</code> is replaced with the field name when the report runs, and it must be in the expression.</div>
+                    </div>
+                    <div class="mt-3">
+                        <label class="form-label fw-semibold mb-1"><span class="dr-step">3</span> Values table</label>
+                        <select class="form-select" data-bind="options: $root.Tables.availableTables, optionsText: 'DisplayName', optionsValue: 'Id', optionsCaption: 'Choose the table that holds the values...', value: dynamicValuesTableId"></select>
+                        <div class="form-text">The table that stores the values, e.g. CustomFieldValues (CustomerId, FieldName, Value). It is joined to the report automatically when a dynamic field is used.</div>
+                    </div>
+                    <div class="dr-help-box dr-help-muted mt-3 small">
+                        <i class="fa fa-lightbulb-o"></i>
+                        <div>
+                            <b>How it fits together:</b> each customer has extra fields stored as rows, like <code>(12, 'Loyalty Points', '950')</code>.
+                            Step 1 lists the field names, step 2 turns each one into a column, and step 3 tells Dotnet Report where the values live.
+                            Users then see every custom field as its own column in the designer.
+                            <a href="https://dotnetreport.com/docs/docs/custom-tables.html" target="_blank" rel="noopener">Dynamic Columns guide <i class="fa fa-external-link"></i></a>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -2359,7 +2480,7 @@
 </div>
 
 <!-- Import Tables/Views Json File Modal -->
-<div class="modal" id="uploadTablesFileModal" tabindex="-1" aria-labelledby="uploadTablesFileModalLabel" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="uploadTablesFileModal" tabindex="-1" aria-labelledby="uploadTablesFileModalLabel" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content" data-bind="with: ManageTablesJsonFile">
             <div class="modal-header">
@@ -2386,7 +2507,7 @@
 </div>
 
 <!-- Import Joins Json File Modal -->
-<div class="modal" id="uploadJoinsFileModal" tabindex="-1" aria-labelledby="uploadJoinsFileModalLabel" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="uploadJoinsFileModal" tabindex="-1" aria-labelledby="uploadJoinsFileModalLabel" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content" data-bind="with: ManageJoinsJsonFile">
             <div class="modal-header">
@@ -2412,7 +2533,7 @@
     </div>
 </div>
 <!-- Import StoredProcedures Json File Modal -->
-<div class="modal" id="uploadStoredProceduresFileModal" tabindex="-1" aria-labelledby="uploadStoredProceduresFileModalLabel" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="uploadStoredProceduresFileModal" tabindex="-1" aria-labelledby="uploadStoredProceduresFileModalLabel" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content" data-bind="with: ManageStoredProceduresJsonFile">
             <div class="modal-header">
@@ -2437,7 +2558,7 @@
         </div>
     </div>
 </div>
-<div class="modal" id="searchModal" tabindex="-1" aria-hidden="true" data-bind="with: $root">
+<div class="modal fade dr-side-modal dr-side-wide" id="searchModal" tabindex="-1" aria-hidden="true" data-bind="with: $root">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
@@ -2509,14 +2630,14 @@
         </div>
     </div>
 </div>
-<div class="modal" id="applySecurityModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="applySecurityModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-lg" data-bind="if: $root.anyReportSelected">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">Apply Security to All Selected</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <div class="modal-body">
+            <div class="modal-body manage-access-body">
                 <div data-bind="template: { name: 'manage-access-template', data: $root.manageAccess }"></div>
             </div>
             <div class="modal-footer">
@@ -2527,7 +2648,7 @@
     </div>
 </div>
 <!-- Import Json File Modal -->
-<div class="modal" id="uploadFileModal" tabindex="-1" aria-labelledby="uploadFileModalLabel" aria-hidden="true">
+<div class="modal fade dr-side-modal" id="uploadFileModal" tabindex="-1" aria-labelledby="uploadFileModalLabel" aria-hidden="true">
     <div class="modal-dialog">
         <div class="modal-content" data-bind="with: ManageJsonFile">
             <div class="modal-header">
@@ -2568,7 +2689,7 @@
     </div>
 </div>
 
-<div class="modal" id="setup-schedule-edit-modal" tabindex="-1" role="dialog">
+<div class="modal fade dr-side-modal" id="setup-schedule-edit-modal" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content">
             <div class="modal-header">
@@ -2590,7 +2711,7 @@
     </div>
 </div>
 
-<div class="modal" id="sentHistoryModal" tabindex="-1" role="dialog">
+<div class="modal fade dr-side-modal dr-side-wide" id="sentHistoryModal" tabindex="-1" role="dialog">
     <div class="modal-dialog modal-xl modal-dialog-scrollable" role="document">
         <div class="modal-content">
             <div class="modal-header">
@@ -2681,7 +2802,7 @@
 
 
 
-<div class="modal" id="email-query-modal" role="dialog" tabindex="-1" data-bind="with: emailQueries">
+<div class="modal fade dr-side-modal" id="email-query-modal" role="dialog" tabindex="-1" data-bind="with: emailQueries">
     <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content">
             <div class="modal-header">

@@ -261,6 +261,16 @@ var manageViewModel = function (options) {
 		});
 	}
 
+	self.showConfiguredTables = function () {
+		bootbox.confirm("Go back to the tables in use? Selections you have not saved will be discarded.", function (r) {
+			if (r) {
+				self.onlyApi(true);
+				self.Tables.usedOnly(false);
+				self.refreshAll();
+			}
+		});
+	}
+
 	self.refreshAll = function () {
 		var queryParams = Object.fromEntries((new URLSearchParams(window.location.search)).entries());
 		return ajaxcall({ url: options.loadSchemaUrl + '?databaseApiKey=' + (queryParams.databaseApiKey || '') + '&onlyApi=' + self.onlyApi() }).done(function (model) {
@@ -271,7 +281,46 @@ var manageViewModel = function (options) {
 		});
 	}
 
+	self.selectTable = function (table) {
+		var current = self.activeTable();
+		if (!current || current === table || !current.isDirty || !current.isDirty()) {
+			self.activeTable(table);
+			return;
+		}
+		bootbox.dialog({
+			title: 'Unsaved changes',
+			message: 'You have unsaved changes to <b>' + _.escape(current.DisplayName() || current.TableName()) + '</b>. Do you want to save them first?',
+			buttons: {
+				cancel: { label: 'Cancel', className: 'btn-light border' },
+				discard: {
+					label: 'Discard', className: 'btn-outline-danger', callback: function () {
+						current.discardChanges();
+						self.activeTable(table);
+					}
+				},
+				save: {
+					label: 'Save Changes', className: 'btn-primary', callback: function () {
+						current.saveTable(self.keys.AccountApiKey, self.keys.DatabaseApiKey).then(function (ok) {
+							if (ok) self.activeTable(table);
+						});
+					}
+				}
+			}
+		});
+	};
+
+	window.addEventListener('beforeunload', function (e) {
+		var t = self.activeTable();
+		if ((t && t.isDirty && t.isDirty()) || self.isDirty()) {
+			e.preventDefault();
+			e.returnValue = '';
+		}
+	});
+
 	self.activeTable.subscribe(function (newValue) {
+		if (newValue && newValue.markClean && newValue.savedState() === null) {
+			setTimeout(function () { newValue.markClean(); }, 0);
+		}
 		if (!newValue) return;
 		setTimeout(function () {
 			const details = document.getElementById('tableDetails');
@@ -330,6 +379,23 @@ var manageViewModel = function (options) {
 		self.isDirty(true);
 	});
 	self.reorderableJoins = ko.observableArray([]);
+	self.editingJoin = ko.observable(null);
+	self.editJoin = function (join) { self.editingJoin(join); };
+	self.isEditingJoin = function (join) { return self.editingJoin() === join; };
+	self.joinTableText = function (table) {
+		return table ? ko.unwrap(table.DisplayName) || ko.unwrap(table.TableName) : '';
+	};
+	self.joinColumnText = function (table, columnName) {
+		var name = ko.unwrap(columnName);
+		if (!table || !name) return name || '';
+		var col = _.find(ko.unwrap(table.availableColumns) || [], function (c) { return ko.unwrap(c.ColumnName) === name; });
+		return col ? ko.unwrap(col.DisplayName) || name : name;
+	};
+	document.addEventListener('mousedown', function (e) {
+		if (!self.editingJoin()) return;
+		if ($(e.target).closest('.join-row-editing, .modal, .dropdown-menu, .bootbox, .toast').length) return;
+		self.editingJoin(null);
+	}, true);
 
 	self.trackJoinChanges = function (join) {
 		// Knockout re-writes select values whenever the option list re-renders, so compare before flagging dirty
@@ -380,36 +446,58 @@ var manageViewModel = function (options) {
 		}
 	}
 
+	var joinColumnFilter = function (getText) {
+		var f = { search: ko.observable(''), selected: ko.observableArray([]), getText: getText };
+		f.values = ko.pureComputed(function () {
+			var list = _.uniq(_.filter(_.map(self.Joins(), function (j) { return getText(j); }), Boolean));
+			return _.sortBy(list, function (v) { return v.toLowerCase(); });
+		});
+		f.visibleValues = ko.pureComputed(function () {
+			var q = (f.search() || '').toLowerCase();
+			return q ? _.filter(f.values(), function (v) { return v.toLowerCase().indexOf(q) >= 0; }) : f.values();
+		});
+		f.active = ko.pureComputed(function () { return f.selected().length > 0 || !!f.search(); });
+		f.matches = function (j) {
+			var text = getText(j);
+			if (!text) return true;
+			if (f.selected().length) return f.selected.indexOf(text) >= 0;
+			var q = f.search();
+			return !q || text.toLowerCase().indexOf(q.toLowerCase()) >= 0;
+		};
+		f.selectShown = function () { f.selected(_.union(f.selected(), f.visibleValues())); };
+		f.clear = function () { f.search(''); f.selected([]); };
+		return f;
+	};
+
 	self.JoinFilters = {
-		primaryTable: ko.observable(),
-		primaryField: ko.observable(),
-		joinType: ko.observable(),
-		joinTable: ko.observable(),
-		joinField: ko.observable(),
+		primaryTable: joinColumnFilter(function (j) { return self.joinTableText(j.JoinTable()); }),
+		primaryField: joinColumnFilter(function (j) { return self.joinColumnText(j.JoinTable(), j.FieldName()); }),
+		joinType: joinColumnFilter(function (j) { return (j.JoinType() || '').toUpperCase(); }),
+		joinTable: joinColumnFilter(function (j) { return self.joinTableText(j.OtherTable()); }),
+		joinField: joinColumnFilter(function (j) { return self.joinColumnText(j.OtherTable(), j.JoinFieldName()); }),
 		newOnly: ko.observable(false)
-	}
+	};
+	self.JoinFilters.anyActive = ko.pureComputed(function () {
+		var f = self.JoinFilters;
+		return f.primaryTable.active() || f.primaryField.active() || f.joinType.active() || f.joinTable.active() || f.joinField.active();
+	});
+	self.JoinFilters.clearAll = function () {
+		var f = self.JoinFilters;
+		f.primaryTable.clear(); f.primaryField.clear(); f.joinType.clear(); f.joinTable.clear(); f.joinField.clear();
+	};
 	self.newJoinsCount = ko.computed(function () {
 		return _.filter(self.Joins(), function (x) { return ko.unwrap(x.isNew); }).length;
 	});
 	self.newJoinsCount.subscribe(function (n) { if (n === 0) self.JoinFilters.newOnly(false); });
 
 	self.filteredJoins = ko.computed(function () {
-		var primaryTableFilter = self.JoinFilters.primaryTable();
-		var primaryFieldFilter = self.JoinFilters.primaryField();
-		var joinTypeFilter = self.JoinFilters.joinType();
-		var joinTableFilter = self.JoinFilters.joinTable();
-		var joinFieldFilter = self.JoinFilters.joinField();
-		var newOnly = self.JoinFilters.newOnly();
+		var f = self.JoinFilters;
+		var newOnly = f.newOnly();
+		var checks = [f.primaryTable, f.primaryField, f.joinType, f.joinTable, f.joinField];
+		_.forEach(checks, function (c) { c.selected(); c.search(); });
 
-		var joins = self.Joins();
-
-		return _.filter(joins, function (x) {
-			return (!newOnly || ko.unwrap(x.isNew))
-				&& (!primaryTableFilter || !x.JoinTable() || x.JoinTable().DisplayName().toLowerCase().indexOf(primaryTableFilter.toLowerCase()) >= 0)
-				&& (!primaryFieldFilter || !x.FieldName() || x.FieldName().toLowerCase().indexOf(primaryFieldFilter.toLowerCase()) >= 0)
-				&& (!joinTypeFilter || !x.JoinType() || x.JoinType().toLowerCase().indexOf(joinTypeFilter.toLowerCase()) >= 0)
-				&& (!joinTableFilter || !x.OtherTable() || x.OtherTable().DisplayName().toLowerCase().indexOf(joinTableFilter.toLowerCase()) >= 0)
-				&& (!joinFieldFilter || !x.JoinFieldName() || x.JoinFieldName().toLowerCase().indexOf(joinFieldFilter.toLowerCase()) >= 0);
+		return _.filter(self.Joins(), function (x) {
+			return (!newOnly || ko.unwrap(x.isNew)) && _.every(checks, function (c) { return c.matches(x); });
 		});
 	});
 
@@ -1084,9 +1172,8 @@ var manageViewModel = function (options) {
 			toastr.error("Category Name must be unique.");
 			return;
 		}
-		document.getElementById(`cat-name-${category.Id}`).textContent = name
-		document.getElementById(`cat-desc-${category.Id}`).textContent = description
 		self.editingCategoryIndex(-1);
+		self.Categories.splice(index, 1, Object.assign({}, category, { Name: name, Description: description }));
 	};
 	self.saveCategories = function () {
 
@@ -3228,6 +3315,40 @@ var tablesViewModel = function (options, keys, previewData, activeTable) {
 			});
 		}
 
+		t.savedState = ko.observable(null);
+		t.snapshotState = function () {
+			var e = ko.mapping.toJS(t, { ignore: drDirtyIgnore });
+			_.forEach(e.Columns || [], function (col) {
+				if (!col.ForeignKey) {
+					col.ForeignTable = null;
+					col.ForeignKeyField = null;
+					col.ForeignValueField = null;
+				}
+				if (!col.ForeignParentKey) {
+					col.ForeignParentTable = null;
+					col.ForeignParentApplyTo = null;
+					col.ForeignParentKeyField = null;
+					col.ForeignParentValueField = null;
+				}
+			});
+			return ko.toJSON(e);
+		};
+		t.markClean = function () {
+			t.savedState(t.snapshotState());
+		};
+		t.isDirty = ko.pureComputed(function () {
+			var saved = t.savedState();
+			return saved !== null && t.snapshotState() !== saved;
+		});
+		t.discardChanges = function () {
+			var saved = t.savedState();
+			if (saved === null) return;
+			var plain = JSON.parse(saved);
+			drRevertState(t, plain);
+			drRevertState(t, plain);
+			t.markClean();
+		};
+
 		t.saveTable = function (apiKey, dbKey, silent) {
 			return new Promise(function (resolve, reject) {
 				var e = ko.mapping.toJS(t, {
@@ -3278,6 +3399,7 @@ var tablesViewModel = function (options, keys, previewData, activeTable) {
 					if (x && x.d) x = x.d;
 					if (x.success) {
 						if (x.tableId) t.Id(x.tableId);
+						if (t.savedState() !== null) t.markClean();
 						if (silent !== true) toastr.success("Saved table " + e.DisplayName);
 						resolve(true);
 					} else {
@@ -4417,4 +4539,42 @@ var customFunctionModel = function (options) {
 		});
 	};
 
+}
+
+$(function () {
+	if (window.bootstrap && bootstrap.Tooltip) {
+		new bootstrap.Tooltip(document.body, { selector: '[data-bs-toggle="tooltip"]', container: 'body', trigger: 'hover focus' });
+	}
+});
+
+var drDirtyIgnore = ["saveTable", "JoinTable", "ForeignJoinTable", "isDirty", "savedState", "dataTable", "deleteTable", "availableColumns"];
+
+function drRevertState(target, plain) {
+	if (!target || !plain) return;
+	Object.keys(plain).forEach(function (k) {
+		if (drDirtyIgnore.indexOf(k) >= 0) return;
+		var o = target[k];
+		var v = plain[k];
+		if (o === undefined || typeof o === 'function' && !ko.isObservable(o)) return;
+		var cur = ko.unwrap(o);
+		if (Array.isArray(v)) {
+			if (!ko.isWriteableObservable(o)) return;
+			if (v.length && v[0] && typeof v[0] === 'object') {
+				var key = _.find(['ColumnName', 'ParameterName', 'Id'], function (n) { return v[0][n] !== undefined && v[0][n] !== null; });
+				if (!key || !Array.isArray(cur)) return;
+				var byKey = {};
+				_.forEach(cur, function (item) { byKey[ko.unwrap(item[key])] = item; });
+				var ordered = _.filter(_.map(v, function (p) { return byKey[p[key]]; }), Boolean);
+				if (ordered.length !== cur.length) return;
+				o(ordered);
+				_.forEach(ordered, function (item, i) { drRevertState(item, v[i]); });
+			} else {
+				o(v.slice());
+			}
+		} else if (v !== null && typeof v === 'object') {
+			if (cur && typeof cur === 'object') drRevertState(cur, v);
+		} else if (ko.isWriteableObservable(o)) {
+			if (cur !== v) o(v);
+		}
+	});
 }
