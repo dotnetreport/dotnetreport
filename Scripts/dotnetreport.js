@@ -5856,6 +5856,10 @@ var reportViewModel = function (options) {
 				? folder
 				: self.SelectedFolder();
 			if (!parent) return;
+			if (!parent.Id) {
+				toastr.error("Cannot add a sub folder to the Default folder");
+				return;
+			}
 			self.ManageFolder.IsNew(true);
 			self.ManageFolder.FolderName("");
 			self.ManageFolder.ShowAdminOnly(false);

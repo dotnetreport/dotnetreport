@@ -96,7 +96,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                     <a class="dropdown-item" href="#" data-bind="click: ManageFolder.editFolder, visible: SelectedFolder() && (SelectedFolder().canEdit || adminMode())">Edit Selected Folder</a>
                                     <a class="dropdown-item" href="#" data-bind="click: ManageFolder.deleteFolder, visible: SelectedFolder() && (SelectedFolder().canDelete || adminMode())">Delete Selected Folder</a>
                                     <a class="dropdown-item" href="#"
-                                       data-bind="click: ManageFolder.addSubFolder, visible: SelectedFolder() && (SelectedFolder().canEdit || adminMode())">
+                                       data-bind="click: ManageFolder.addSubFolder, visible: SelectedFolder() && SelectedFolder().Id != 0 && (SelectedFolder().canEdit || adminMode())">
                                         <span class="fa fa-folder"></span> Add Sub Folder
                                     </a>
                                 </div>
@@ -593,7 +593,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                                         <li>
                                                             <a class="dropdown-item" href="#"
                                                                data-bind="click: function(){ $parent.ManageFolder.addSubFolder($data); },
-                                                                visible: canEdit || $root.adminMode()">
+                                                                visible: Id != 0 && (canEdit || $root.adminMode())">
                                                                 <span class="fa fa-folder"></span> Add Sub Folder
                                                             </a>
                                                         </li>
@@ -661,7 +661,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                                             <li>
                                                                 <a class="dropdown-item" href="#"
                                                                    data-bind="click: function(){ $parent.ManageFolder.addSubFolder($data); },
-                                                                    visible: canEdit || $root.adminMode()">
+                                                                    visible: Id != 0 && (canEdit || $root.adminMode())">
                                                                     <span class="fa fa-folder"></span> Add Sub Folder
                                                                 </a>
                                                             </li>
@@ -728,7 +728,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                                             <li>
                                                                 <a class="dropdown-item" href="#"
                                                                    data-bind="click: function(){ $root.ManageFolder.addSubFolder($data); },
-                                                                    visible: canEdit || $root.adminMode()">
+                                                                    visible: Id != 0 && (canEdit || $root.adminMode())">
                                                                     <span class="fa fa-folder"></span> Add Sub Folder
                                                                 </a>
                                                             </li>
