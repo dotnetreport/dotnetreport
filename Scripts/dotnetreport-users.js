@@ -37,7 +37,9 @@ var usersAccessViewModel = function (options) {
 
 	// ---------- Sections ----------
 	self.sections = _.filter([
-		{ id: 'users', icon: 'fa-user', text: 'Users' },
+		{ id: 'source', icon: 'fa-list-ul', text: 'Lists', adminOnly: true, group: 'Setup' },
+		{ id: 'signin', icon: 'fa-sign-in', text: 'Sign-in', adminOnly: true },
+		{ id: 'users', icon: 'fa-user', text: 'Users', group: 'Manage' },
 		{ id: 'roles', icon: 'fa-shield', text: 'Roles', adminOnly: true },
 		{ id: 'clients', icon: 'fa-building-o', text: null, adminOnly: true },
 		{ id: 'permissions', icon: 'fa-key', text: 'Permissions', adminOnly: true }
@@ -48,6 +50,13 @@ var usersAccessViewModel = function (options) {
 	// ---------- Account settings ----------
 	self.loaded = ko.observable(false);
 	self.userSource = ko.observable('code');
+	self.signinOpen = ko.observable(false);
+	self.signinTopic = ko.observable('app');
+	self.openSignin = function (t) { self.signinTopic(t); self.signinOpen(true); };
+	self.listsOpen = ko.observable(false);
+	self.listsTopic = ko.observable('code');
+	self.openLists = function (t) { self.listsTopic(t); self.listsOpen(true); };
+	self.useListSource = function () { self.userSource(self.listsTopic()); self.saveUserSource(); };
 	self.savedUserSource = ko.observable('code');
 	self.clientIdLabel = ko.observable('Client Id');
 	self.clientIds = ko.observableArray([]);   // catalog of { id, text }
@@ -57,7 +66,7 @@ var usersAccessViewModel = function (options) {
 		{ key: 'ManageHeaderFooter', title: 'Manage Headers & Footers', icon: 'fa-window-maximize', desc: 'Design the report headers and footers for their own Client Id.' },
 		{ key: 'ViewSql', title: 'View Report SQL', icon: 'fa-code', desc: 'See the SQL behind reports.' },
 		{ key: 'ManageUsers', title: 'Manage Users', icon: 'fa-users', desc: 'Add and edit Dotnet Report Managed users in their own Client Id, and only give them roles they have themselves.' },
-		{ key: 'ViewOnly', title: 'View Only', icon: 'fa-eye', restricts: true, desc: 'Can only view and run reports and dashboards, never add, edit or delete them. This wins over the permissions above and Admin Mode.' }
+		{ key: 'ViewOnly', title: 'View Only', icon: 'fa-eye', restricts: true, desc: 'Can only view and run reports and dashboards, never add, edit or delete them. It overrides the permissions above, and these users can\'t use Admin Mode.' }
 	], function (d) {
 		return _.extend(d, { roles: ko.observableArray([]), users: ko.observableArray([]) });
 	});
@@ -94,14 +103,13 @@ var usersAccessViewModel = function (options) {
 	self.codeClientIds = ko.observableArray(me.codeClientIds || []);
 
 	self.saveUserSource = function () {
-		self.saveSettings({ userSource: self.userSource() }, 'Users source saved').done(function () {
-			self.savedUserSource(self.userSource());
+		self.saveSettings({ userSource: self.userSource() }, 'Lists saved').done(function () {
+			var v = self.userSource();
+			self.savedUserSource(v);
+			if (v === 'portal') self.loadManaged();
+			if (v === 'sql') self.loadSqlSources();
 		});
 	};
-	self.userSource.subscribe(function (v) {
-		if (v === 'portal') self.loadManaged();
-		if (v === 'sql') self.loadSqlSources();
-	});
 
 	// ---------- Dotnet Report Managed users and roles ----------
 	self.users = ko.observableArray([]);
@@ -243,7 +251,7 @@ var usersAccessViewModel = function (options) {
 
 	// Users from the SQL query or from code, listed on the Users tab
 	self.sourceUsers = ko.pureComputed(function () {
-		if (self.userSource() === 'sql') return self.sqlUsers.rows();
+		if (self.savedUserSource() === 'sql') return self.sqlUsers.rows();
 		return _.map(self.codeUsers(), function (u) {
 			return (u && typeof u === 'object') ? { id: (u.id || '').toString(), text: u.text || u.id || '' } : { id: u, text: u };
 		});
@@ -299,16 +307,24 @@ var usersAccessViewModel = function (options) {
 			});
 		});
 	};
-	self.editSql = function (src) { src.draft(src.sqlQuery()); src.editing(true); };
-	self.cancelSql = function (src) { src.editing(false); };
+	self.listSourceText = ko.pureComputed(function () { return { code: "From your app's code", sql: 'From SQL query', portal: 'Dotnet Report Managed' }[self.savedUserSource()] || ''; });
+	self.editingSql = ko.observable(null);
+	self.sqlPreview = ko.observable(null);
+	self.sqlTesting = ko.observable(false);
+	self.editSql = function (src) {
+		src.draft(src.sqlQuery());
+		self.sqlPreview(null);
+		self.editingSql(src);
+		$('#ua-sql-modal').modal('show');
+	};
+	self.cancelSql = function () { $('#ua-sql-modal').modal('hide'); };
 	self.testSql = function (src) {
 		if (!src.draft()) { toastr.warning('Enter a query first'); return; }
-		src.loading(true);
+		self.sqlTesting(true);
 		runSql(src.draft(), function (error, data) {
-			src.loading(false);
-			if (error) { toastr.error('Query error: ' + error); return; }
-			toastr.info('The query returned ' + ((data && data.Rows) || []).length + ' rows');
-			src.rows(mapRows(data));
+			self.sqlTesting(false);
+			if (error) { self.sqlPreview({ error: error, rows: [] }); return; }
+			self.sqlPreview({ error: '', rows: mapRows(data) });
 		});
 	};
 	self.saveSql = function (src) {
@@ -321,7 +337,7 @@ var usersAccessViewModel = function (options) {
 				if (x.Message) { toastr.error(x.Message); return; }
 				if (x.id) src.savedId(x.id);
 				src.sqlQuery(src.draft());
-				src.editing(false);
+				$('#ua-sql-modal').modal('hide');
 				self.refreshSql(src);
 				toastr.success(src.title + ' saved');
 			}).fail(function (x) { toastr.error(errorText(x, 'Could not save the query')); });
@@ -331,7 +347,8 @@ var usersAccessViewModel = function (options) {
 		bootbox.confirm('Delete the ' + src.title + '?', function (ok) {
 			if (!ok) return;
 			api('DeleteDataDrivenQuery', { id: src.savedId() }).done(function () {
-				src.savedId(0); src.sqlQuery(''); src.rows([]); src.editing(false);
+				src.savedId(0); src.sqlQuery(''); src.rows([]);
+				$('#ua-sql-modal').modal('hide');
 				toastr.success(src.title + ' deleted');
 			});
 		});
@@ -341,9 +358,9 @@ var usersAccessViewModel = function (options) {
 	self.editingClient = ko.observable(null);
 	self.clientSearch = ko.observable('');
 	// Like Users and Roles, the list comes from the users source; only Dotnet Report Managed is edited here
-	self.clientsEditable = ko.pureComputed(function () { return self.userSource() === 'portal'; });
+	self.clientsEditable = ko.pureComputed(function () { return self.savedUserSource() === 'portal'; });
 	self.sourceClients = ko.pureComputed(function () {
-		var source = self.userSource();
+		var source = self.savedUserSource();
 		var asItem = function (c) { return (c && typeof c === 'object') ? { id: (c.id || c.Id || '').toString(), text: c.text || c.Text || c.id || c.Id || '' } : { id: c, text: c }; };
 		if (source === 'portal') return self.clientIds();
 		if (source === 'sql') return _.map(self.sqlClients.rows(), asItem);
@@ -386,14 +403,14 @@ var usersAccessViewModel = function (options) {
 	// ---------- Permissions ----------
 	// The roles and users to choose from, from whichever source is in use
 	self.roleChoices = ko.pureComputed(function () {
-		var source = self.userSource();
+		var source = self.savedUserSource();
 		if (source === 'portal') return _.map(self.roles(), function (r) { return r.text; });
 		if (source === 'sql') return _.map(self.sqlRoles.rows(), function (r) { return r.id; });
 		return self.codeRoles();
 	});
 	// Users as { id, text }: grants store the id, the list shows the name
 	self.userItems = ko.pureComputed(function () {
-		var source = self.userSource();
+		var source = self.savedUserSource();
 		if (source === 'portal') return _.map(self.users(), function (u) { return { id: u.email, text: u.name ? u.name + ' (' + u.email + ')' : u.email }; });
 		if (source === 'sql') return _.map(self.sqlUsers.rows(), function (u) { return { id: (u.id || '').toString(), text: u.text || u.id }; });
 		return _.map(self.codeUsers(), function (u) {
@@ -406,7 +423,7 @@ var usersAccessViewModel = function (options) {
 		return match && match.text ? match.text : id;
 	};
 	self.roleLabel = function (id) {
-		if (self.userSource() !== 'sql') return id;
+		if (self.savedUserSource() !== 'sql') return id;
 		var match = _.find(self.sqlRoles.rows(), function (r) { return (r.id || '').toString() === (id || '').toString(); });
 		return match && match.text ? match.text : id;
 	};

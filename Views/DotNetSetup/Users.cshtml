@@ -5,11 +5,56 @@
 
 @section head {
     <style type="text/css">
-        .ua-section-title { font-size: 1.15rem; font-weight: 600; margin-bottom: .25rem; }
-        .ua-perm { border: 1px solid #e3e6ea; border-radius: .5rem; padding: 1rem; margin-bottom: .75rem; }
-        .ua-perm-title { font-weight: 600; }
-        .ua-grant-choices { max-height: 220px; overflow-y: auto; }
-        .ua-grant-choices .form-check { margin-right: 1rem; }
+        .ua-signin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+        .ua-signin-card { border: 1px solid var(--bs-border-color, #e4e7ec); border-radius: 10px; padding: 1rem; background: #fff; min-width: 0; }
+        .ua-signin-head { display: flex; gap: .65rem; align-items: center; margin-bottom: .6rem; }
+        .ua-opt-pills { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .ua-opt-pill { display: inline-flex; align-items: center; gap: .45rem; padding: .4rem .85rem; border: 1px solid var(--bs-border-color, #e4e7ec); border-radius: 999px; background: #fff; font-size: 13px; color: #344054; }
+        .ua-opt-pill:hover { border-color: #84adff; background: #f5f8ff; }
+        .ua-opt-pill > .fa:first-child { color: #667085; }
+        .ua-opt-tag { font-size: 11px; color: #667085; }
+        .ua-opt-go { color: #98a2b3; }
+        .ua-opt-pill.ua-opt-on { border-color: #2e90fa; background: #eff8ff; color: #175cd3; }
+        .ua-opt-check { color: #2e90fa; }
+        .ua-signin-panel { display: none; }
+        .ua-signin-panel.dr-side-panel { display: block; }
+        .ua-signin-panel .ua-step > div { min-width: 0; flex: 1; }
+        .ua-signin-panel pre { overflow-x: auto; }
+        .ua-signin-sub { font-size: 12px; color: #667085; }
+        .ua-signin-card .ua-code { font-size: 11.5px; padding: .6rem; }
+        .ua-step { display: flex; gap: .75rem; align-items: flex-start; margin-bottom: 1rem; }
+        .ua-step .dr-step { flex-shrink: 0; margin-top: 1px; }
+        .ua-claims th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #667085; font-weight: 600; }
+        @@media (max-width: 1199px) { .ua-signin-grid { grid-template-columns: 1fr; } }
+        .ua-details > summary { list-style: none; }
+        .ua-details > summary::-webkit-details-marker { display: none; }
+        .ua-details-head { display: inline-flex; gap: .5rem; align-items: center; cursor: pointer; font-weight: 600; font-size: 14px; }
+        .ua-details-chevron { font-size: 11px; color: #667085; transition: transform .15s ease; }
+        .ua-details[open] .ua-details-chevron { transform: rotate(90deg); }
+        .ua-details-body { padding: .5rem 0 0 1.15rem; max-width: 900px; }
+        .ua-source-grid { grid-template-columns: 1fr; max-width: 560px; }
+        .ua-section-title { font-size: 1.25rem; font-weight: 500; margin-bottom: .5rem; display: flex; align-items: center; gap: .6rem; }
+        .ua-src-tag { display: inline-flex; align-items: center; gap: .35rem; font-size: 12px; font-weight: 500; color: #475467; background: #f2f4f7; border: 1px solid #e4e7ec; border-radius: 999px; padding: .1rem .6rem; }
+        .ua-src-tag .fa { color: #98a2b3; font-size: 11px; }
+        .ua-perm { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.5rem; padding: 1rem 1.25rem; border-bottom: 1px solid #f2f4f7; }
+        .ua-perm:last-child { border-bottom: 0; }
+        .ua-perm-restrict { background: #fffcf5; }
+        .ua-perm-info { display: flex; gap: .75rem; align-items: flex-start; }
+        .ua-perm-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 8px; background: #eef4ff; color: var(--bs-primary, #0d6efd); }
+        .ua-perm-restrict .ua-perm-icon { background: #fef6e7; color: #b54708; }
+        .ua-perm-title { font-weight: 600; font-size: 14px; }
+        .ua-perm-grants { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        .ua-grant-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .35rem; }
+        .ua-grant-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: #667085; }
+        .ua-chip { gap: 6px; }
+        .ua-chip-x { border: 0; background: none; padding: 0; line-height: 1; color: #98a2b3; font-size: 10px; }
+        .ua-chip-x:hover { color: #d92d20; }
+        .ua-grant-choices { max-height: 180px; overflow-y: auto; }
+        .ua-pick { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; font-size: 12px; border: 1px dashed #d0d5dd; border-radius: 999px; cursor: pointer; color: #475467; margin: 0; }
+        .ua-pick .fa { font-size: 10px; }
+        .ua-pick:hover { border-color: #a4bcfd; }
+        .ua-pick.active { border-style: solid; border-color: var(--bs-primary, #0d6efd); background: #eef4ff; color: var(--bs-primary, #0d6efd); }
+        @@media (max-width: 991px) { .ua-perm { grid-template-columns: 1fr; gap: .75rem; } }
         .ua-code { background: #f8f9fa; border: 1px solid #e3e6ea; border-radius: .375rem; padding: .75rem; font-family: SFMono-Regular, Consolas, monospace; font-size: .8125rem; white-space: pre; overflow-x: auto; }
         .ua-sql textarea { font-family: SFMono-Regular, Consolas, monospace; font-size: .8125rem; }
     </style>
@@ -34,110 +79,221 @@
     </script>
 }
 
-<script type="text/html" id="ua-sql-card">
-    <div class="card mb-3 ua-sql">
-        <div class="card-body">
-            <div class="d-flex align-items-center mb-1">
-                <b class="me-auto" data-bind="text: title"></b>
-                <!-- ko ifnot: editing -->
-                <button class="btn btn-sm btn-light" data-bind="click: $root.editSql"><i class="fa fa-pencil"></i> <span data-bind="text: savedId() ? 'Edit' : 'Add'"></span></button>
-                <button class="btn btn-sm btn-light text-danger ms-1" data-bind="visible: savedId(), click: $root.deleteSql"><i class="fa fa-trash"></i></button>
-                <!-- /ko -->
-            </div>
-            <div class="small text-muted mb-2" data-bind="text: hint"></div>
-            <!-- ko if: editing -->
-            <textarea class="form-control mb-2" rows="3" data-bind="textInput: draft, attr: { placeholder: placeholder }"></textarea>
-            <button class="btn btn-sm btn-light" data-bind="click: $root.testSql"><i class="fa fa-play"></i> Test</button>
-            <button class="btn btn-sm btn-primary" data-bind="click: $root.saveSql"><i class="fa fa-save"></i> Save</button>
-            <button class="btn btn-sm btn-link" data-bind="click: $root.cancelSql">Cancel</button>
-            <!-- /ko -->
-            <!-- ko ifnot: editing -->
-            <div class="ua-code" data-bind="visible: sqlQuery, text: sqlQuery"></div>
-            <!-- /ko -->
-            <div class="mt-2 small">
-                <span class="text-muted" data-bind="visible: loading"><i class="fa fa-spinner fa-spin"></i> Running...</span>
-                <span class="text-danger" data-bind="visible: error, text: error"></span>
-                <span data-bind="visible: !loading() && !error() && rows().length > 0">
-                    <span class="text-muted" data-bind="text: rows().length + ' found: '"></span>
-                    <span data-bind="text: rows().slice(0, 8).map(function (r) { return r.text; }).join(', ') + (rows().length > 8 ? ' ...' : '')"></span>
-                </span>
-            </div>
-        </div>
-    </div>
+<script type="text/html" id="ua-sql-tools">
+    <button class="btn btn-primary btn-sm" data-bind="click: $root.editSql"><i class="fa" data-bind="css: savedId() ? 'fa-pencil' : 'fa-plus'"></i> <span data-bind="text: savedId() ? 'Edit Query' : 'Add Query'"></span></button>
+    <button class="btn btn-light btn-sm" title="Run the query again" data-bind="visible: sqlQuery(), click: $root.refreshSql, disable: loading"><i class="fa fa-refresh" data-bind="css: { 'fa-spin': loading }"></i></button>
+    <span class="text-danger small" data-bind="visible: error, text: error"></span>
+</script>
+
+<script type="text/html" id="ua-src-tag">
+    <!-- ko if: $root.isAdmin -->
+    <span class="ua-src-tag"><i class="fa" data-bind="css: $root.savedUserSource() === 'code' ? 'fa-code' : ($root.savedUserSource() === 'sql' ? 'fa-database' : 'fa-cloud')"></i> <span data-bind="text: $root.listSourceText"></span></span>
+    <!-- /ko -->
 </script>
 
 <script type="text/html" id="ua-grant-list">
-    <span class="clickable" data-bind="click: toggle"><i class="toggle-icon fa" data-bind="css: { 'fa-chevron-down': open(), 'fa-chevron-right': !open() }"></i> <b data-bind="text: title"></b></span>
-    <!-- ko ifnot: open -->
-    <div class="d-flex flex-wrap gap-1 align-items-center my-1 ms-3">
-        <!-- ko foreach: selected -->
-        <span class="badge bg-secondary d-inline-flex align-items-center">
-            <span data-bind="text: $parent.label($data), attr: { title: $data }"></span>
-            <button type="button" class="btn btn-sm btn-link text-white p-0 ms-2 lh-1" title="Remove" data-bind="click: function () { $parent.remove($data); }"><i class="fa fa-times"></i></button>
-        </span>
-        <!-- /ko -->
-        <span class="text-muted small" data-bind="visible: selected().length === 0"><i class="fa fa-lock"></i> Not given to anyone</span>
-    </div>
-    <!-- /ko -->
-    <!-- ko if: open -->
-    <div class="ms-3 my-1">
-        <div class="ua-grant-choices d-flex flex-wrap" data-bind="foreach: choices">
-            <div class="form-check">
-                <label class="form-check-label">
-                    <input class="form-check-input" type="checkbox" data-bind="checked: $parent.selected, checkedValue: $data"> <span data-bind="text: $parent.label($data), attr: { title: $data }"></span>
-                </label>
-            </div>
+    <div class="ua-grant">
+        <div class="ua-grant-head">
+            <span class="ua-grant-title" data-bind="text: title.replace('By ', '') + 's'"></span>
+            <a href="#" class="small" data-bind="click: toggle, text: open() ? 'Done' : 'Edit'"></a>
         </div>
-        <div class="text-muted" data-bind="visible: choices().length === 0, text: emptyText"></div>
+        <!-- ko ifnot: open -->
+        <div class="d-flex flex-wrap gap-1 align-items-center">
+            <!-- ko foreach: selected -->
+            <span class="dr-tag dr-tag-type ua-chip">
+                <span data-bind="text: $parent.label($data), attr: { title: $data }"></span>
+                <button type="button" class="ua-chip-x" title="Remove" data-bind="click: function () { $parent.remove($data); }"><i class="fa fa-times"></i></button>
+            </span>
+            <!-- /ko -->
+            <span class="text-muted small" data-bind="visible: selected().length === 0">Not given to anyone</span>
+        </div>
+        <!-- /ko -->
+        <!-- ko if: open -->
+        <div class="ua-grant-choices d-flex flex-wrap gap-1" data-bind="foreach: choices">
+            <label class="ua-pick" data-bind="css: { active: $parent.selected.indexOf($data) >= 0 }">
+                <input type="checkbox" class="d-none" data-bind="checked: $parent.selected, checkedValue: $data">
+                <i class="fa" data-bind="css: $parent.selected.indexOf($data) >= 0 ? 'fa-check' : 'fa-plus'"></i>
+                <span data-bind="text: $parent.label($data), attr: { title: $data }"></span>
+            </label>
+        </div>
+        <div class="text-muted small" data-bind="visible: choices().length === 0, text: emptyText"></div>
+        <!-- /ko -->
     </div>
-    <!-- /ko -->
 </script>
 
 <div id="users-access" style="display: none;" data-bind="visible: true">
-    <h2>Users &amp; Access</h2>
-    <p class="text-muted" data-bind="visible: isAdmin">Who uses your reports and what they can do without Admin Mode.</p>
-    <p class="text-muted" data-bind="visible: !isAdmin">Manage the users in your own <span data-bind="text: clientIdLabel"></span>.</p>
+    <div class="dr-setup-header">
+        <div class="dr-setup-title">
+            <span class="dr-setup-title-icon"><i class="fa fa-users"></i></span>
+            <div class="min-w-0">
+                <h5 class="mb-0">Users &amp; Access</h5>
+                <p class="text-muted small mb-0" data-bind="visible: isAdmin">Who uses your reports and what they can do without Admin Mode.</p>
+                <p class="text-muted small mb-0" data-bind="visible: !isAdmin">Manage the users in your own <span data-bind="text: clientIdLabel"></span>.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="dr-setup-layout">
+    <nav class="dr-setup-nav">
+        <ul class="nav flex-column dr-setup-menu" role="tablist" data-bind="foreach: sections">
+            <!-- ko if: $data.group && $parent.isAdmin -->
+            <li class="dr-setup-menu-label" data-bind="text: group"></li>
+            <!-- /ko -->
+            <li role="presentation" class="nav-item">
+                <a class="nav-link" href="#" role="tab" data-bind="css: { active: $parent.section() === id }, attr: { 'aria-selected': $parent.section() === id }, click: function () { $parent.section(id); }">
+                    <i class="fa fa-fw" data-bind="css: icon"></i> <span data-bind="text: $parent.sectionText($data)"></span>
+                </a>
+            </li>
+        </ul>
+    </nav>
+    <div class="dr-setup-main">
+
 
     <!-- ko if: isAdmin -->
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-        <label class="small fw-bold mb-0" for="ua-user-source">Users, roles and <span data-bind="text: clientIdLabel() + 's'"></span> come from</label>
-        <select id="ua-user-source" class="form-select form-select-sm" style="max-width: 260px;" data-bind="value: userSource">
-            <option value="code">My application's code</option>
-            <option value="sql">A SQL query on my database</option>
-            <option value="portal">Dotnet Report Managed</option>
-        </select>
-        <button class="btn btn-primary btn-sm" data-bind="click: saveUserSource, enable: userSource() !== savedUserSource()"><i class="fa fa-save"></i> Save</button>
-        <span class="text-warning" title="Not saved yet" data-bind="visible: userSource() !== savedUserSource()"><i class="fa fa-exclamation-triangle"></i></span>
-    </div>
-    <div class="alert alert-light border small py-2" data-bind="visible: userSource() === 'code'">
-        <i class="fa fa-code"></i> Your app fills in <code>settings.Users</code>, <code>settings.UserRoles</code> and <code>settings.ClientIds</code> in <code>GetSettings()</code>. Each tab shows its list.
-    </div>
-    <div class="alert alert-light border small py-2" data-bind="visible: userSource() === 'sql'">
-        <i class="fa fa-database"></i> Read from your own database. Each tab has its own query.
-    </div>
-    <div class="alert alert-light border small py-2" data-bind="visible: userSource() === 'portal'">
-        <i class="fa fa-cloud"></i> Kept in your Dotnet Report account and managed on these tabs.
+    <div data-bind="visible: section() === 'source'">
+        <div class="ua-section-title">Lists</div>
+        <p class="text-muted small mb-3">Where the users, roles and <span data-bind="text: clientIdLabel() + 's'"></span> lists come from. They fill this page and the pickers for sharing, scheduling and permissions. How people sign in is set under <a href="#" data-bind="click: function () { section('signin'); }">Sign-in</a>.</p>
+        <div class="ua-opt-pills">
+            <button type="button" class="ua-opt-pill" data-bind="css: { 'ua-opt-on': savedUserSource() === 'code' }, click: function () { openLists('code'); }"><i class="fa fa-code"></i> Your app's code <i class="fa fa-check ua-opt-check" data-bind="visible: savedUserSource() === 'code'"></i><i class="fa fa-angle-right ua-opt-go" data-bind="visible: savedUserSource() !== 'code'"></i></button>
+            <button type="button" class="ua-opt-pill" data-bind="css: { 'ua-opt-on': savedUserSource() === 'sql' }, click: function () { openLists('sql'); }"><i class="fa fa-database"></i> SQL query <i class="fa fa-check ua-opt-check" data-bind="visible: savedUserSource() === 'sql'"></i><i class="fa fa-angle-right ua-opt-go" data-bind="visible: savedUserSource() !== 'sql'"></i></button>
+            <button type="button" class="ua-opt-pill" data-bind="css: { 'ua-opt-on': savedUserSource() === 'portal' }, click: function () { openLists('portal'); }"><i class="fa fa-cloud"></i> Dotnet Report Managed <i class="fa fa-check ua-opt-check" data-bind="visible: savedUserSource() === 'portal'"></i><i class="fa fa-angle-right ua-opt-go" data-bind="visible: savedUserSource() !== 'portal'"></i></button>
+        </div>
+        <div class="small text-muted mt-2">The checked one is in use. Click an option to see how it works or switch to it.</div>
+
+        <div class="ua-signin-panel" data-bind="drSidePanel: { open: listsOpen, wide: true, light: true }">
+            <div class="dr-side-head dr-side-only">
+                <h5 class="dr-side-title" data-bind="text: { code: 'Your app\'s code', sql: 'SQL query', portal: 'Dotnet Report Managed' }[listsTopic()]"></h5>
+                <button type="button" class="btn-close" aria-label="Close" data-bind="click: function () { listsOpen(false); }"></button>
+            </div>
+            <!-- ko if: listsTopic() === 'code' -->
+            <p class="small mb-3">Your app passes the lists in <code>GetSettings()</code> in <code>DotNetReportApiController</code>.</p>
+            <pre class="ua-code mb-0">settings.Users = new List&lt;dynamic&gt; { new { id = "1", text = "Jane" } };   // everyone, for sharing and scheduling pickers
+settings.UserRoles = new List&lt;string&gt; { "Admin", "Sales" };               // every role, for access lists
+settings.ClientIds = new List&lt;string&gt; { "ACME", "CONTOSO" };              // every tenant, for the tenants list</pre>
+            <!-- /ko -->
+            <!-- ko if: listsTopic() === 'sql' -->
+            <p class="small mb-2">Read the lists from your own users, roles and <span data-bind="text: clientIdLabel() + 's'"></span> tables, with one query for each.</p>
+            <p class="small mb-0">After you switch, add the queries on the Users, Roles and <span data-bind="text: clientIdLabel() + 's'"></span> sections. You can change them later without a deploy.</p>
+            <!-- /ko -->
+            <!-- ko if: listsTopic() === 'portal' -->
+            <p class="small mb-2">The lists are kept in your Dotnet Report account. Add users, roles and <span data-bind="text: clientIdLabel() + 's'"></span> right on this page.</p>
+            <p class="small mb-0">These are also the accounts that can sign in on the Dotnet Report login page.</p>
+            <!-- /ko -->
+            <div class="d-flex align-items-center gap-2 mt-4">
+                <a href="https://dotnetreport.com/docs/docs/users-roles.html" target="_blank" rel="noopener" class="btn btn-sm btn-light border">Users and roles guide <i class="fa fa-external-link ms-1"></i></a>
+                <!-- ko if: savedUserSource() === listsTopic() -->
+                <span class="dr-tag dr-tag-fk"><i class="fa fa-check"></i> In use</span>
+                <!-- /ko -->
+                <!-- ko ifnot: savedUserSource() === listsTopic() -->
+                <button type="button" class="btn btn-sm btn-primary" data-bind="click: useListSource"><i class="fa fa-check"></i> Use this</button>
+                <!-- /ko -->
+            </div>
+        </div>
     </div>
     <!-- /ko -->
-
-    <ul class="nav nav-tabs mb-3" role="tablist" data-bind="foreach: sections">
-        <li role="presentation" class="nav-item">
-            <a class="nav-link" href="#" role="tab" data-bind="css: { active: $parent.section() === id }, attr: { 'aria-selected': $parent.section() === id }, click: function () { $parent.section(id); }">
-                <i class="fa" data-bind="css: icon"></i> <span data-bind="text: $parent.sectionText($data)"></span>
-            </a>
-        </li>
-    </ul>
 
     <div>
         <div>
 
+            <!-- ============ SIGN-IN ============ -->
+            <div data-bind="visible: section() === 'signin'">
+                <div class="ua-section-title">Sign-in</div>
+                <p class="text-muted small mb-3">How people sign in. Whoever signs them in tells Dotnet Report their user ID, roles and <span data-bind="text: clientIdLabel"></span>. The users, roles and <span data-bind="text: clientIdLabel() + 's'"></span> lists are set under <a href="#" data-bind="click: function () { section('source'); }">Lists</a>.</p>
+                <div class="ua-opt-pills">
+                    <button type="button" class="ua-opt-pill" data-bind="click: function () { openSignin('app'); }"><i class="fa fa-code"></i> Your app's login <span class="ua-opt-tag">Default</span> <i class="fa fa-angle-right ua-opt-go"></i></button>
+                    <button type="button" class="ua-opt-pill" data-bind="click: function () { openSignin('sso'); }"><i class="fa fa-key"></i> Single sign-on <i class="fa fa-angle-right ua-opt-go"></i></button>
+                    <button type="button" class="ua-opt-pill" data-bind="click: function () { openSignin('page'); }"><i class="fa fa-sign-in"></i> Dotnet Report login page <i class="fa fa-angle-right ua-opt-go"></i></button>
+                </div>
+                <div class="small text-muted mt-2">Click an option to see how it works and how to set it up.</div>
+
+                <div class="ua-signin-panel" data-bind="drSidePanel: { open: signinOpen, wide: true, light: true }">
+                    <div class="dr-side-head dr-side-only">
+                        <h5 class="dr-side-title" data-bind="text: { app: 'Your app\'s login', sso: 'Single sign-on', page: 'Dotnet Report login page' }[signinTopic()]"></h5>
+                        <button type="button" class="btn-close" aria-label="Close" data-bind="click: function () { signinOpen(false); }"></button>
+                    </div>
+                    <!-- ko if: signinTopic() === 'app' -->
+                    <div class="small text-muted mb-2">Default</div>
+                    <p class="small mb-3">Your app signs people in the way it already does. Dotnet Report trusts whoever your app says is signed in.</p>
+                    <div class="small fw-semibold mb-1">Set it in <code>GetSettings()</code></div>
+                        <pre class="ua-code mb-0">settings.UserId = user.Id;                  // who is signed in, owns their saved reports
+settings.UserName = user.Name;              // shown on reports and schedules
+settings.CurrentUserRole = user.Roles;      // list of role names, used for report and permission access
+settings.ClientId = user.TenantId;          // keeps each tenant's reports, folders and dashboards apart
+settings.CanUseAdminMode = user.IsAdmin;    // true lets them switch to Admin Mode</pre>
+                    <a href="https://dotnetreport.com/docs/docs/users-roles.html" target="_blank" rel="noopener" class="btn btn-sm btn-light border mt-3">Users and roles guide <i class="fa fa-external-link ms-1"></i></a>
+                    <!-- /ko -->
+                    <!-- ko if: signinTopic() === 'sso' -->
+                    <div class="small text-muted mb-2">Set up in the portal, saved per workspace</div>
+                    <p class="small mb-2">People sign in once and open Dotnet Report already signed in. Two ways, use one or both:</p>
+                    <ul class="small ps-3 mb-2">
+                            <li><b>Token from your app.</b> Your server signs a 5-minute, single-use token for the signed-in user and opens Dotnet Report in a new tab or an iframe. No login page.</li>
+                            <li><b>OpenID Connect.</b> Microsoft Entra ID, Okta, Auth0, Google or another provider. The sign-in page shows a button that sends people to your provider and back.</li>
+                        </ul>
+                    <h6 class="mt-4 mb-3">Setting it up</h6>
+                        <div class="ua-step">
+                            <span class="dr-step">1</span>
+                            <div>
+                                <div class="fw-semibold small">Open the sign-in settings</div>
+                                <div class="small text-muted">In the portal, go to <b>Install/Config</b> &gt; <b>Sign-in</b> &gt; <b>Single sign-on</b> and turn on the ways you want.</div>
+                            </div>
+                        </div>
+                        <div class="ua-step">
+                            <span class="dr-step">2</span>
+                            <div class="min-w-0 flex-grow-1">
+                                <div class="fw-semibold small">Token from your app</div>
+                                <div class="small text-muted mb-2">Copy the workspace signing secret to your server, never to browser code. Sign a token for the signed-in user, then open the link the portal shows.</div>
+                                <pre class="ua-code mb-0">var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
+var token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+    claims: new[] {
+        new Claim("sub", user.Id), new Claim("name", user.Name),
+        new Claim("roles", "Sales"), new Claim("tenant_id", user.TenantId) },
+    expires: DateTime.UtcNow.AddMinutes(5),
+    signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));</pre>
+                            </div>
+                        </div>
+                        <div class="ua-step">
+                            <span class="dr-step">3</span>
+                            <div>
+                                <div class="fw-semibold small">OpenID Connect</div>
+                                <div class="small text-muted">Register Dotnet Report as an app with your provider, then enter its <b>Authority</b>, <b>Client ID</b> and <b>Client secret</b> in the portal. The redirect URI is <code>https://&lt;your Dotnet Report site&gt;/dotnetreport/signin-oidc</code>.</div>
+                            </div>
+                        </div>
+                        <div class="ua-step mb-0">
+                            <span class="dr-step">4</span>
+                            <div class="min-w-0 flex-grow-1">
+                                <div class="fw-semibold small">Map the claims</div>
+                                <div class="small text-muted mb-2">Tell Dotnet Report which claim in the sign-in holds each value. Leave it empty to use the default.</div>
+                                <table class="table table-sm small mb-0 ua-claims">
+                                    <thead><tr><th>Value</th><th>Default claim</th><th>Used for</th></tr></thead>
+                                    <tbody>
+                                        <tr><td>User ID</td><td><code>sub</code></td><td>Saved reports, schedules and the Users list</td></tr>
+                                        <tr><td>Display name</td><td><code>name</code></td><td>The name shown in the menu and on shared reports</td></tr>
+                                        <tr><td>Roles</td><td><code>roles</code></td><td>Matched to Roles here. <code>role</code> and <code>groups</code> are checked too</td></tr>
+                                        <tr><td><span data-bind="text: clientIdLabel"></span></td><td><code>tenant_id</code></td><td>Which <span data-bind="text: clientIdLabel"></span>'s reports and dashboards they see</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    <div class="d-flex gap-2 mt-3">
+                        <a href="https://dotnetreport.com/docs/docs/users-roles.html" target="_blank" rel="noopener" class="btn btn-sm btn-light border">Users and roles guide <i class="fa fa-external-link ms-1"></i></a>
+                        <a href="https://dotnetreport.com/portal/AccountProfile/Installation" target="_blank" rel="noopener" class="btn btn-sm btn-primary">Open Install/Config <i class="fa fa-external-link ms-1"></i></a>
+                    </div>
+                    <!-- /ko -->
+                    <!-- ko if: signinTopic() === 'page' -->
+                    <div class="small text-muted mb-2">Not in the NuGet package</div>
+                    <p class="small mb-2">People sign in with an email and password on the Dotnet Report login page. Their accounts are the Dotnet Report Managed users.</p>
+                    <p class="small mb-0">Only in Dotnet Report Cloud and the Dotnet Report app. It needs the Dotnet Report Cloud backend, so it isn't part of a NuGet install.</p>
+                    <!-- /ko -->
+                </div>
+            </div>
+
             <!-- ============ USERS ============ -->
             <div data-bind="visible: section() === 'users'">
-                <div class="ua-section-title">Users</div>
+                <div class="ua-section-title">Users <!-- ko template: 'ua-src-tag' --><!-- /ko --></div>
 
 
                 <!-- Managed users -->
-                <!-- ko if: userSource() === 'portal' || !isAdmin -->
+                <!-- ko if: savedUserSource() === 'portal' || !isAdmin -->
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <button class="btn btn-primary btn-sm" data-bind="click: newUser"><i class="fa fa-plus"></i> Add User</button>
                     <input class="form-control form-control-sm" style="max-width: 260px;" placeholder="Search users" data-bind="textInput: userSearch">
@@ -169,12 +325,13 @@
                 <!-- /ko -->
 
                 <!-- SQL query source -->
-                <!-- ko if: isAdmin && userSource() === 'sql' -->
-                <div data-bind="template: { name: 'ua-sql-card', data: sqlUsers }"></div>
-                <div class="d-flex flex-wrap align-items-center gap-2 mt-3 mb-2" data-bind="visible: sourceUsers().length > 0">
-                    <input class="form-control form-control-sm" style="max-width: 260px;" placeholder="Search users" data-bind="textInput: userSearch">
-                    <span class="text-muted small" data-bind="text: sourceUsers().length + (sourceUsers().length === 1 ? ' user' : ' users')"></span>
+                <!-- ko if: isAdmin && savedUserSource() === 'sql' -->
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <!-- ko template: { name: 'ua-sql-tools', data: sqlUsers } --><!-- /ko -->
+                    <input class="form-control form-control-sm" style="max-width: 260px;" placeholder="Search users" data-bind="textInput: userSearch, visible: sourceUsers().length > 0">
+                    <span class="text-muted small" data-bind="visible: sourceUsers().length > 0, text: sourceUsers().length + (sourceUsers().length === 1 ? ' user' : ' users')"></span>
                 </div>
+                <div class="text-muted" data-bind="visible: !sqlUsers.sqlQuery()"><i class="fa fa-info-circle"></i> No query yet, click Add Query to read users from your database.</div>
                 <table class="table table-sm align-middle" data-bind="visible: filteredSourceUsers().length > 0">
                     <thead class="table-light"><tr><th style="width: 40%;">Name</th><th>Id</th></tr></thead>
                     <tbody data-bind="foreach: filteredSourceUsers">
@@ -184,7 +341,7 @@
                 <!-- /ko -->
 
                 <!-- Application code source -->
-                <!-- ko if: isAdmin && userSource() === 'code' -->
+                <!-- ko if: isAdmin && savedUserSource() === 'code' -->
                 <div class="d-flex flex-wrap align-items-center gap-2 mt-3 mb-2" data-bind="visible: sourceUsers().length > 0">
                     <input class="form-control form-control-sm" style="max-width: 260px;" placeholder="Search users" data-bind="textInput: userSearch">
                     <span class="text-muted small" data-bind="text: sourceUsers().length + (sourceUsers().length === 1 ? ' user' : ' users')"></span>
@@ -196,18 +353,15 @@
                     </tbody>
                 </table>
                 <div class="text-muted small mb-3" data-bind="visible: codeUsers().length === 0">No users yet, set <code>settings.Users</code> in your code.</div>
-                <div class="ua-code">settings.UserId          = User.Identity.Name;                 // who is signed in
-settings.CurrentUserRole = new List&lt;string&gt; { "Manager" };    // their roles
-settings.ClientId        = "ACME";                             // their <span data-bind="text: clientIdLabel"></span>
-settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.com" };  // everyone, for the access lists</div>
+                <div class="ua-code">settings.Users = new List&lt;dynamic&gt; { new { id = "1", text = "Jane" } };  // everyone, for sharing and scheduling pickers</div>
                 <!-- /ko -->
             </div>
 
             <!-- ============ ROLES ============ -->
             <div data-bind="visible: section() === 'roles'">
-                <div class="ua-section-title">Roles</div>
+                <div class="ua-section-title">Roles <!-- ko template: 'ua-src-tag' --><!-- /ko --></div>
                 <p class="text-muted small">Give users roles, then grant roles access to reports and the permissions on the Permissions section.</p>
-                <!-- ko if: userSource() === 'portal' -->
+                <!-- ko if: savedUserSource() === 'portal' -->
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <button class="btn btn-primary btn-sm" data-bind="click: newRole"><i class="fa fa-plus"></i> Add Role</button>
                     <input class="form-control form-control-sm" style="max-width: 260px;" placeholder="Search roles" data-bind="textInput: roleSearch">
@@ -235,11 +389,14 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
                     <i class="fa fa-info-circle"></i> <span data-bind="text: roleSearch() ? 'No roles match your search.' : 'No roles yet, click Add Role to create one.'"></span>
                 </div>
                 <!-- /ko -->
-                <!-- ko if: userSource() !== 'portal' -->
-                <!-- ko if: userSource() === 'sql' -->
-                <div data-bind="template: { name: 'ua-sql-card', data: sqlRoles }"></div>
+                <!-- ko if: savedUserSource() !== 'portal' -->
+                <!-- ko if: savedUserSource() === 'sql' -->
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <!-- ko template: { name: 'ua-sql-tools', data: sqlRoles } --><!-- /ko -->
+                </div>
+                <div class="text-muted" data-bind="visible: !sqlRoles.sqlQuery()"><i class="fa fa-info-circle"></i> No query yet, click Add Query to read roles from your database.</div>
                 <!-- /ko -->
-                <!-- ko if: userSource() === 'code' -->
+                <!-- ko if: savedUserSource() === 'code' -->
                 <div class="text-muted small mb-2" data-bind="visible: roleChoices().length === 0">No roles yet, set <code>settings.UserRoles</code> in your code.</div>
                 <div class="ua-code">settings.UserRoles = new List&lt;string&gt; { "Manager", "Viewer" };  // every role, for the access lists</div>
                 <!-- /ko -->
@@ -254,7 +411,7 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
 
             <!-- ============ CLIENT IDS ============ -->
             <div data-bind="visible: section() === 'clients'">
-                <div class="ua-section-title" data-bind="text: clientIdLabel() + 's'"></div>
+                <div class="ua-section-title"><span data-bind="text: clientIdLabel() + 's'"></span> <!-- ko template: 'ua-src-tag' --><!-- /ko --></div>
                 <p class="text-muted small">Each <span data-bind="text: clientIdLabel"></span> keeps its own reports, folders and dashboards. Access managers and user managers only work within their own.</p>
                 <div class="mb-3" style="max-width: 420px;">
                     <label class="small fw-bold mb-1" for="ua-client-label">Display label</label>
@@ -264,13 +421,13 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
                     </div>
                     <div class="form-text">The name shown for these across the reports and this page, for example Tenant or Company.</div>
                 </div>
-                <!-- ko if: userSource() === 'sql' -->
-                <div data-bind="template: { name: 'ua-sql-card', data: sqlClients }"></div>
-                <!-- /ko -->
-                <!-- ko if: userSource() === 'code' -->
+                <!-- ko if: savedUserSource() === 'code' -->
                 <div class="ua-code mb-3">settings.ClientIds = new List&lt;string&gt; { "ACME", "CONTOSO" };  // every <span data-bind="text: clientIdLabel"></span>, for the access lists</div>
                 <!-- /ko -->
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <!-- ko if: savedUserSource() === 'sql' -->
+                    <!-- ko template: { name: 'ua-sql-tools', data: sqlClients } --><!-- /ko -->
+                    <!-- /ko -->
                     <button class="btn btn-primary btn-sm" data-bind="click: newClient, visible: clientsEditable"><i class="fa fa-plus"></i> Add <span data-bind="text: clientIdLabel"></span></button>
                     <input class="form-control form-control-sm" style="max-width: 260px;" data-bind="textInput: clientSearch, attr: { placeholder: 'Search ' + clientIdLabel().toLowerCase() + 's' }">
                 </div>
@@ -294,6 +451,26 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
                 <div class="text-muted" data-bind="visible: filteredClients().length === 0">
                     <i class="fa fa-info-circle"></i> <span data-bind="text: clientSearch() ? 'Nothing matches your search.' : clientsEditable() ? 'None yet, click Add ' + clientIdLabel() + ' to create one.' : 'None found.'"></span>
                 </div>
+                <details class="mt-3 ua-details">
+                    <summary class="ua-details-head">
+                        <i class="fa fa-chevron-right ua-details-chevron"></i>
+                        <span>Filtering the data rows per <span data-bind="text: clientIdLabel"></span></span>
+                    </summary>
+                    <div class="ua-details-body">
+                                <p class="small text-muted mb-2">
+                                    The <span data-bind="text: clientIdLabel"></span> here separates saved reports, folders and dashboards. It doesn't filter the rows a report returns.
+                                    To show each <span data-bind="text: clientIdLabel"></span> only its own data, add a global data filter. It's added to the WHERE clause of every query, including drill downs, exports and scheduled emails, and can't be changed from the browser.
+                                </p>
+                                <div class="small fw-semibold mb-1">Your app's login: set it in <code>GetSettings()</code></div>
+                                <pre class="ua-code mb-2">settings.ClientId = user.TenantId;
+settings.DataFilters = new { TenantId = user.TenantId };</pre>
+                                <p class="small text-muted mb-2">
+                                    Use the column name from your data, or <code>Table__Column</code> to filter one table only. Always take the value from the signed-in user on the server, never from the request.
+                                    With single sign-on, set it up in the portal under <b>Install/Config</b> &gt; <b>Multi-tenancy</b> &gt; <b>From sign-in claims</b> to read the value from each user's sign-in.
+                                </p>
+                                <a href="https://dotnetreport.com/docs/docs/global-filters.html" target="_blank" rel="noopener" class="btn btn-sm btn-light border">Global data filters guide <i class="fa fa-external-link ms-1"></i></a>
+                    </div>
+                </details>
             </div>
 
             <!-- ============ PERMISSIONS ============ -->
@@ -303,24 +480,65 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
                     Let roles or users do these without Admin Mode. They always stay within their own <span data-bind="text: clientIdLabel"></span>,
                     and items shared with every <span data-bind="text: clientIdLabel"></span> stay admin only. Admin Mode works as before.
                 </p>
-                <div data-bind="foreach: permissionRows">
-                    <div class="ua-perm">
-                        <div class="ua-perm-title"><i class="fa" data-bind="css: icon"></i> <span data-bind="text: title"></span> <span class="badge bg-warning text-dark ms-1" data-bind="visible: $data.restricts">Restricts</span></div>
-                        <div class="small text-muted mb-2" data-bind="text: desc.replace('Client Id', $root.clientIdLabel() || 'Client Id')"></div>
-                        <div class="row small">
-                            <div class="col-md-6" data-bind="template: { name: 'ua-grant-list', data: roleGrant }"></div>
-                            <div class="col-md-6" data-bind="template: { name: 'ua-grant-list', data: userGrant }"></div>
+                <div class="dr-table-detail mb-3" data-bind="foreach: permissionRows">
+                    <div class="ua-perm" data-bind="css: { 'ua-perm-restrict': $data.restricts }">
+                        <div class="ua-perm-info">
+                            <span class="ua-perm-icon"><i class="fa" data-bind="css: icon"></i></span>
+                            <div class="min-w-0">
+                                <div class="ua-perm-title"><span data-bind="text: title"></span> <span class="dr-tag dr-tag-key ms-1" data-bind="visible: $data.restricts">Restricts</span></div>
+                                <div class="small text-muted" data-bind="text: desc.replace('Client Id', $root.clientIdLabel() || 'Client Id')"></div>
+                            </div>
+                        </div>
+                        <div class="ua-perm-grants">
+                            <div data-bind="template: { name: 'ua-grant-list', data: roleGrant }"></div>
+                            <div data-bind="template: { name: 'ua-grant-list', data: userGrant }"></div>
                         </div>
                     </div>
                 </div>
-                <button class="btn btn-primary" data-bind="click: savePermissions"><i class="fa fa-save"></i> Save Permissions</button>
+                <button class="btn btn-primary" data-bind="click: savePermissions"><i class="fa fa-floppy-o"></i> Save Permissions</button>
             </div>
 
         </div>
     </div>
+    </div>
+    </div>
 
     <!-- Add / edit role -->
-    <div class="modal" id="ua-role-modal" tabindex="-1" role="dialog">
+    <div class="modal fade dr-side-modal" id="ua-sql-modal" tabindex="-1" role="dialog">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content" data-bind="with: editingSql">
+                <div class="modal-header">
+                    <h5 class="modal-title" data-bind="text: (savedId() ? 'Edit ' : 'Add ') + title"></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label">SQL Query</label>
+                    <textarea class="form-control" rows="8" style="font-family: monospace;" data-bind="textInput: draft, attr: { placeholder: placeholder }"></textarea>
+                    <div class="form-text">Read only SELECT. <span data-bind="text: hint"></span></div>
+                    <!-- ko with: $root.sqlPreview -->
+                    <div class="mt-3">
+                        <div class="text-danger small" data-bind="visible: error, text: error"></div>
+                        <!-- ko ifnot: error -->
+                        <div class="small fw-semibold mb-1" data-bind="text: rows.length + (rows.length === 1 ? ' row' : ' rows') + (rows.length > 20 ? ', showing the first 20' : '')"></div>
+                        <table class="table table-sm small mb-0" data-bind="visible: rows.length">
+                            <thead class="table-light"><tr><th>Id</th><th>Text</th></tr></thead>
+                            <tbody data-bind="foreach: rows.slice(0, 20)"><tr><td data-bind="text: id"></td><td data-bind="text: text"></td></tr></tbody>
+                        </table>
+                        <!-- /ko -->
+                    </div>
+                    <!-- /ko -->
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light btn-sm text-danger" title="Remove the query" data-bind="visible: savedId(), click: $root.deleteSql"><i class="fa fa-trash"></i></button>
+                    <button type="button" class="btn btn-light btn-sm me-auto" title="Run the query and show what it returns" data-bind="click: $root.testSql, disable: $root.sqlTesting"><i class="fa" data-bind="css: $root.sqlTesting() ? 'fa-spinner fa-spin' : 'fa-search'"></i> Preview</button>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-bind="click: $root.saveSql">Save</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade dr-side-modal" id="ua-role-modal" tabindex="-1" role="dialog">
         <div class="modal-dialog">
             <div class="modal-content" data-bind="with: editingRole">
                 <div class="modal-header">
@@ -341,7 +559,7 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
     </div>
 
     <!-- Add / edit Client Id -->
-    <div class="modal" id="ua-client-modal" tabindex="-1" role="dialog">
+    <div class="modal fade dr-side-modal" id="ua-client-modal" tabindex="-1" role="dialog">
         <div class="modal-dialog">
             <div class="modal-content" data-bind="with: editingClient">
                 <div class="modal-header">
@@ -368,7 +586,7 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
     </div>
 
     <!-- Add / edit user -->
-    <div class="modal" id="ua-user-modal" tabindex="-1" role="dialog">
+    <div class="modal fade dr-side-modal" id="ua-user-modal" tabindex="-1" role="dialog">
         <div class="modal-dialog">
             <div class="modal-content" data-bind="with: editingUser">
                 <div class="modal-header">
@@ -384,25 +602,30 @@ settings.Users           = new List&lt;dynamic&gt; { "jane@acme.com", "joe@acme.
                         <label class="small fw-bold mb-1">Name</label>
                         <input class="form-control form-control-sm" data-bind="value: name">
                     </div>
-                    <div class="row g-2">
-                        <div class="col-6">
-                            <label class="small fw-bold mb-1">Roles</label>
-                            <div data-bind="foreach: roles">
-                                <label class="d-block small"><input type="checkbox" data-bind="checked: selected"> <span data-bind="text: text"></span></label>
-                            </div>
-                            <div class="small text-muted" data-bind="visible: roles.length === 0">No roles to give</div>
+                    <div class="mt-3">
+                        <label class="small fw-bold mb-1">Roles</label>
+                        <div class="dr-cat-list mb-1" data-bind="visible: roles.length > 0, foreach: roles">
+                            <label class="dr-cat-row form-check form-switch dr-switch mb-0">
+                                <input class="form-check-input mt-0" type="checkbox" role="switch" data-bind="checked: selected">
+                                <span class="small" data-bind="text: text"></span>
+                            </label>
                         </div>
-                        <div class="col-6">
-                            <label class="small fw-bold mb-1" data-bind="text: $parent.clientIdLabel() + 's'"></label>
-                            <div data-bind="foreach: clients">
-                                <label class="d-block small"><input type="checkbox" data-bind="checked: selected"> <span data-bind="text: text"></span></label>
-                            </div>
-                            <div class="small text-muted" data-bind="visible: clients.length === 0">None added yet</div>
+                        <div class="small text-muted" data-bind="visible: roles.length === 0">No roles to give</div>
+                    </div>
+                    <div class="mt-3">
+                        <label class="small fw-bold mb-1" data-bind="text: $parent.clientIdLabel() + 's'"></label>
+                        <div class="dr-cat-list mb-1" data-bind="visible: clients.length > 0, foreach: clients">
+                            <label class="dr-cat-row form-check form-switch dr-switch mb-0">
+                                <input class="form-check-input mt-0" type="checkbox" role="switch" data-bind="checked: selected">
+                                <span class="small" data-bind="text: text"></span>
+                            </label>
                         </div>
+                        <div class="small text-muted" data-bind="visible: clients.length === 0">None added yet</div>
+                        <div class="form-text">The user only sees reports and data for the <span data-bind="text: ($parent.clientIdLabel() || 'Client Id').toLowerCase() + 's'"></span> turned on here.</div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-light border" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn btn-primary" data-bind="click: $parent.saveUser">Save</button>
                 </div>
             </div>
