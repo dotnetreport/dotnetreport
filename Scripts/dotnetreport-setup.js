@@ -1663,7 +1663,7 @@ var manageViewModel = function (options) {
 	}
 	self.exportProcedureJson = function (procName) {
 		var proc = _.find(self.Procedures.savedProcedures(), function (e) {
-			return e.TableName === procName;
+			return ko.unwrap(e.TableName) === ko.unwrap(procName);
 		});
 		var e = ko.mapping.toJS(proc, {
 			'ignore': ["dataTable", "deleteTable", "JoinTable"]
@@ -1673,8 +1673,12 @@ var manageViewModel = function (options) {
 	}
 	self.saveProcedure = function (procName, adding, jsonProcedure) {
 		var proc = jsonProcedure ? jsonProcedure : _.find(adding === true ? self.foundProcedures() : self.Procedures.savedProcedures(), function (e) {
-			return e.TableName === procName;
+			return ko.unwrap(e.TableName) === ko.unwrap(procName);
 		});
+		if (!proc) {
+			toastr.error('Could not find the Procedure to save, please reload the page and try again');
+			return;
+		}
 
 		var e = ko.mapping.toJS(proc, {
 			'ignore': ["dataTable", "deleteTable", "JoinTable"]
@@ -1698,13 +1702,15 @@ var manageViewModel = function (options) {
 			}
 
 			if (adding) {
-				self.Procedures.savedProcedures.remove(_.find(self.Procedures.savedProcedures(), function (e) {
-					return e.TableName() === procName;
-				}));
+				var replaced = _.find(self.Procedures.savedProcedures(), function (e) {
+					return ko.unwrap(e.TableName) === ko.unwrap(procName);
+				});
+				self.Procedures.savedProcedures.remove(replaced);
 				proc.Id = result;
 				proc = ko.mapping.fromJS(proc);
 				self.Procedures.setupProcedure(proc);
 				self.Procedures.savedProcedures.push(proc);
+				if (replaced && self.activeProcedure() === replaced) self.activeProcedure(proc);
 			}
 
 			toastr.success("Saved Procedure " + e.TableName);
