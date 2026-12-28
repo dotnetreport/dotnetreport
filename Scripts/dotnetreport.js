@@ -6522,7 +6522,7 @@ var reportViewModel = function (options) {
 				if (x.d) x = x.d;
 				if (x.result) x = x.result;
 				if (!x || !x.sql) { toastr.error((x && x.Message) || 'Could not build the SQL for this schedule'); return; }
-				self.ReportResult().ReportSql(beautifySql(x.sql, true));
+				self.ReportResult().ReportSql(formatReportCode(x.sql));
 				$("#sqlModal").modal('show');
 			}).fail(function () { toastr.error('Could not build the SQL for this schedule'); });
 		},
@@ -8100,7 +8100,7 @@ var reportViewModel = function (options) {
 					self.matrixResult(null);
 					return;
 				}
-				self.ReportResult().ReportSql(result.ReportSql);
+				self.ReportResult().ReportSql(formatReportCode(result.ReportSql));
 				self.matrixCollapsed({});
 				self.matrixMessage(result.Message || '');
 				self.matrixResult(result);
@@ -9034,16 +9034,7 @@ var reportViewModel = function (options) {
 	};
 
 	self.copySqlToClipboard = function (button) {
-		var codeEl = button && button.closest ? button.closest('.modal-content').querySelector('.dr-sql-code') : null;
-		var sqlText = (codeEl || document.querySelector('.dr-sql-code')).innerText;
-		if (!navigator || !navigator.clipboard) return;
-		navigator.clipboard.writeText(sqlText).then(function () {
-			var originalText = button.innerHTML;
-			button.innerHTML = '<i class="fa fa-check"></i> Copied';
-			setTimeout(function () {
-				button.innerHTML = originalText;
-			}, 2000);
-		});
+		copyReportCode(button);
 	};
 
 	self.RunReportSqlPreview = function () {
@@ -9367,7 +9358,7 @@ var reportViewModel = function (options) {
 		reportResult.Exception(result.Exception);
 		reportResult.Warnings(result.Warnings);
 		reportResult.ReportDebug(result.ReportDebug);
-		reportResult.ReportSql(beautifySql(result.ReportSql, true));
+		reportResult.ReportSql(formatReportCode(result.ReportSql));
 		self.ReportSeries = reportSeries;
 		if (result.HasError || previewOnly === true) return;
 		function isContained(src, dst) {
@@ -10504,7 +10495,7 @@ var reportViewModel = function (options) {
 					if (ddData.result) { ddData = ddData.result; }
 					ddData.ReportData.IsDrillDown = ko.observable(true);
 					ddData.ReportData.CanExpandOption = ko.computed(function () { return self.ShowExpandOption(); });
-					ddData.ReportData.ReportSql = beautifySql(ddData.ReportSql, true);
+					ddData.ReportData.ReportSql = formatReportCode(ddData.ReportSql);
 					if (ddData.HasError) {
 						toastr.error(ddData.Exception || 'Error occured in drill down');
 						e.isExpanded(false);
@@ -15936,9 +15927,10 @@ var dashboardViewModel = function (options) {
 			if (dashboardId != self.currentDashboard().id) {
 				self.selectDashboard(dashboardId); // loads it through the subscriber
 			} else if (reloadCurrent || dashboardId == 0) {
-				clearDashboardGrid();
+				self.reports([]);
 				self.lineSeparators([]);
 				self.textWidgets([]);
+				clearDashboardGrid();
 				self.loadDashboard(dashboardId);
 			}
 		});
@@ -15991,9 +15983,10 @@ var dashboardViewModel = function (options) {
 
 	self.selectDashboard.subscribe(function (newValue) {
 		if (newValue != self.currentDashboard().id) {			
-			clearDashboardGrid();
+			self.reports([]);
 			self.lineSeparators([]);
 			self.textWidgets([]);
+			clearDashboardGrid();
 			self.loadDashboard(newValue);
 		}
 	});
@@ -16344,9 +16337,10 @@ var dashboardViewModel = function (options) {
 				self.aiDraftWidgets([]);
 				$('#add-dashboard-modal').modal('hide');
 				setTimeout(function () {
-					clearDashboardGrid();
+					self.reports([]);
 					self.lineSeparators([]);
 					self.textWidgets([]);
+					clearDashboardGrid();
 					var loaded = self.loadDashboard(result.id);
 					if (loaded && loaded.done) loaded.done(function () { setTimeout(self.drawChart, 1500); });
 				}, 500);

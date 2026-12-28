@@ -4337,3 +4337,8 @@ body.dr-side-lock .ui-datepicker {
 .dr-side-panel .dr-matrix-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid-stack-item-content .dr-widget-expand { opacity: 0; transition: opacity .15s ease; }
 .grid-stack-item-content:hover .dr-widget-expand, .grid-stack-item-content.expanded .dr-widget-expand, .dr-widget-expand:focus-visible { opacity: 1; }
+
+.dr-sql-code pre, .dr-sql-code code { font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; font-size: .85rem; line-height: 1.55; }
+.dr-sql-code .sql-kw { color: #79b8ff; font-weight: 600; }
+.dr-sql-code .sql-str { color: #ffd580; }
+.dr-sql-code .sql-cmt { color: #8b949e; font-style: italic; }

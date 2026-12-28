@@ -1417,6 +1417,140 @@ function WidgetUniqueId(prefix) {
     return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).substr(2, 9);
 }
 
+function formatSqlHtml(sql) {
+    var esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    var tokens = [], i = 0, n = sql.length;
+    var readUntil = function (close, escapeDouble) {
+        var j = i + 1;
+        while (j < n) {
+            if (sql[j] === close) {
+                if (escapeDouble && sql[j + 1] === close) { j += 2; continue; }
+                return j + 1;
+            }
+            j++;
+        }
+        return n;
+    };
+    while (i < n) {
+        var c = sql[i], j;
+        if (c === "'") { j = readUntil("'", true); tokens.push({ t: 'str', v: sql.slice(i, j) }); i = j; }
+        else if (c === '[') { j = readUntil(']', true); tokens.push({ t: 'id', v: sql.slice(i, j) }); i = j; }
+        else if (c === '"' || c === '`') { j = readUntil(c, true); tokens.push({ t: 'id', v: sql.slice(i, j) }); i = j; }
+        else if (c === '-' && sql[i + 1] === '-') { j = sql.indexOf('\n', i); j = j < 0 ? n : j; tokens.push({ t: 'cmt', v: sql.slice(i, j) }); i = j; }
+        else if (c === '/' && sql[i + 1] === '*') { j = sql.indexOf('*/', i + 2); j = j < 0 ? n : j + 2; tokens.push({ t: 'cmt', v: sql.slice(i, j) }); i = j; }
+        else if (/\s/.test(c)) { j = i; while (j < n && /\s/.test(sql[j])) j++; tokens.push({ t: 'ws', v: ' ' }); i = j; }
+        else if (/[A-Za-z_@#]/.test(c)) { j = i; while (j < n && /[\w@#$]/.test(sql[j])) j++; tokens.push({ t: 'word', v: sql.slice(i, j) }); i = j; }
+        else { tokens.push({ t: 'p', v: c }); i++; }
+    }
+
+    var keywords = ['SELECT', 'FROM', 'WHERE', 'AND', 'OR', 'NOT', 'IN', 'IS', 'NULL', 'LIKE', 'BETWEEN', 'EXISTS', 'ORDER', 'GROUP', 'BY', 'HAVING',
+        'LIMIT', 'OFFSET', 'FETCH', 'NEXT', 'ROWS', 'ONLY', 'TOP', 'ON', 'JOIN', 'LEFT', 'RIGHT', 'INNER', 'OUTER', 'FULL', 'CROSS', 'APPLY', 'AS',
+        'DISTINCT', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'UNION', 'ALL', 'EXCEPT', 'INTERSECT', 'WITH', 'ASC', 'DESC', 'OVER', 'PARTITION',
+        'CAST', 'CONVERT', 'COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'DECLARE', 'SET', 'EXEC', 'INTO', 'VALUES', 'INSERT', 'UPDATE', 'DELETE'];
+    var joinPrefix = ['LEFT', 'RIGHT', 'INNER', 'FULL', 'CROSS', 'OUTER'];
+    var out = [], stack = [{ query: false, inSelect: false }], betweenPending = false;
+    var top = function () { return stack[stack.length - 1]; };
+    var level = function () { var l = 0; stack.forEach(function (s) { if (s.query) l++; }); return Math.max(l - 1, 0); };
+    var pad = function (extra) { return '    '.repeat(level() + (extra || 0)); };
+    var lastIsBreak = function () { return out.length === 0 || /\n\s*$/.test(out[out.length - 1].v); };
+    var emit = function (v, cls) { out.push({ v: v, cls: cls }); };
+    var newline = function (extra) {
+        while (out.length && out[out.length - 1].v === ' ') out.pop();
+        if (out.length) emit('\n' + pad(extra));
+    };
+    var nextWord = function (k) { for (var m = k + 1; m < tokens.length; m++) { if (tokens[m].t === 'ws') continue; return tokens[m].t === 'word' ? tokens[m].v.toUpperCase() : ''; } return ''; };
+    var prevWord = function (k) { for (var m = k - 1; m >= 0; m--) { if (tokens[m].t === 'ws') continue; return tokens[m].t === 'word' ? tokens[m].v.toUpperCase() : ''; } return ''; };
+
+    tokens.forEach(function (tk, k) {
+        if (tk.t === 'ws') { if (!lastIsBreak()) emit(' '); return; }
+        if (tk.t === 'str') { emit(tk.v, 'sql-str'); return; }
+        if (tk.t === 'cmt') { emit(tk.v, 'sql-cmt'); if (tk.v.indexOf('--') === 0) newline(); return; }
+        if (tk.t === 'p') {
+            if (tk.v === '(') { emit('('); stack.push({ query: false, inSelect: false }); return; }
+            if (tk.v === ')') { var closed = stack.length > 1 ? stack.pop() : null; if (closed && closed.query) newline(); emit(')'); return; }
+            if (tk.v === ',' && top().query && top().inSelect) { emit(','); newline(1); return; }
+            if (tk.v === ';') { emit(';'); emit('\n\n'); stack = [{ query: false, inSelect: false }]; return; }
+            emit(tk.v); return;
+        }
+        if (tk.t === 'id') { emit(tk.v); return; }
+        var w = tk.v.toUpperCase(), q = top().query, prev = prevWord(k), next = nextWord(k);
+        var isKw = keywords.indexOf(w) >= 0;
+        if (w === 'SELECT') {
+            if (top().query || prev === 'UNION' || prev === 'ALL' || prev === 'EXCEPT' || prev === 'INTERSECT') { if (!top().query) top().query = true; }
+            else top().query = true;
+            top().inSelect = true;
+            newline();
+        }
+        else if (q && w === 'FROM' && prev !== 'DISTINCT') { top().inSelect = false; newline(); }
+        else if (q && (w === 'WHERE' || w === 'HAVING' || w === 'UNION' || w === 'EXCEPT' || w === 'INTERSECT' || w === 'OFFSET' || w === 'FETCH' || w === 'LIMIT')) { top().inSelect = false; if (!(w === 'FETCH' && prev === 'ROWS') && !(w === 'FETCH' && prev === 'ROW')) newline(); }
+        else if (q && (w === 'GROUP' || w === 'ORDER') && next === 'BY') { top().inSelect = false; newline(); }
+        else if (q && joinPrefix.indexOf(w) >= 0 && (next === 'JOIN' || next === 'OUTER' || next === 'APPLY') && joinPrefix.indexOf(prev) < 0) { newline(); }
+        else if (q && w === 'JOIN' && joinPrefix.indexOf(prev) < 0) { newline(); }
+        else if (q && !top().inSelect && (w === 'AND' || w === 'OR')) {
+            if (w === 'AND' && betweenPending) betweenPending = false; else newline(1);
+        }
+        if (w === 'BETWEEN') betweenPending = true;
+        emit(isKw ? w : tk.v, isKw ? 'sql-kw' : null);
+    });
+
+    var html = out.map(function (o) { return o.cls ? '<span class="' + o.cls + '">' + esc(o.v) + '</span>' : esc(o.v); }).join('');
+    return html.replace(/^\s+/, '').replace(/\s+$/, '');
+}
+
+function formatReportCode(raw) {
+    if (raw === null || raw === undefined || raw === '') return '';
+    raw = String(raw).replace('{FROM}', 'FROM');
+    var esc = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    var queries = null;
+    try {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') queries = Array.isArray(parsed) ? parsed : [parsed];
+    } catch (e) { queries = null; }
+    if (!queries) return formatSqlHtml(raw);
+    return queries.map(function (q) {
+        if (typeof q === 'string') return formatSqlHtml(q);
+        var html = formatSqlHtml(q.sql || q.Sql || '');
+        var params = q.parameters || q.Parameters || [];
+        if (params && params.length) {
+            var lines = params.map(function (p) {
+                var key = p.Key !== undefined ? p.Key : p.key;
+                var value = p.Value !== undefined ? p.Value : p.value;
+                return '-- ' + key + ' = ' + (value === null || value === undefined ? 'NULL' : "'" + String(value).replace(/'/g, "''") + "'");
+            });
+            html += '\n\n<span class="sql-cmt">' + esc('-- Parameters\n' + lines.join('\n')) + '</span>';
+        }
+        return html;
+    }).join('\n\n');
+}
+
+function copyReportCode(button) {
+    var container = button && button.closest ? (button.closest('.modal-content') || document) : document;
+    var codeEl = container.querySelector('.dr-sql-code') || document.querySelector('.dr-sql-code');
+    if (!codeEl) return;
+    var text = codeEl.innerText;
+    var done = function () {
+        if (!button) return;
+        var original = button.innerHTML;
+        button.innerHTML = '<i class="fa fa-check"></i> Copied';
+        setTimeout(function () { button.innerHTML = original; }, 2000);
+    };
+    var fallback = function () {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        (button && button.closest ? (button.closest('.modal') || document.body) : document.body).appendChild(area);
+        area.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        area.parentNode.removeChild(area);
+        if (ok) done(); else if (window.toastr) toastr.error('Could not copy, please select the code and copy it manually');
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+}
+
 function beautifySql(sql, htmlMode = true) {
     sql = sql.replace("{FROM}", "FROM");
     var _sql = sql;
