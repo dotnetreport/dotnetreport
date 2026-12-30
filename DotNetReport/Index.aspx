@@ -22,7 +22,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                 showUsersAccessLink(data);
                 var svc = "/DotNetReport/ReportService.asmx/";
                 var vm = new reportViewModel({
-                    runReportUrl: "/DotNetReport/Report.aspx",
+                    runReportUrl: "/DotNetReport/Index.aspx",
                     reportWizard: $("#modal-reportbuilder"),
                     execReportUrl: svc + "RunReport",
                     runLinkReportUrl: svc + "RunReportLink",
@@ -37,7 +37,7 @@ Its Recommended you use it as is, and only change styling as needed to match you
                     reportId: queryParams.reportId || 0,
                     userSettings: data,
                     dataFilters: data.dataFilters,
-                    printReportUrl: window.location.protocol + "//" + window.location.host + "/DotnetReport/ReportPrint",
+                    printReportUrl: window.location.protocol + "//" + window.location.host + "/DotNetReport/ReportPrint.aspx",
                     getTimeZonesUrl: svc + "GetAllTimezones",
                     samePageOnRun: true,
                     runExportUrl: svc,
@@ -444,8 +444,8 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                                 <div data-bind="if: $parent.adminMode">
                                                     <div class="d-flex flex-wrap gap-1 align-items-center mt-1">
                                                         <div data-bind="template: { name: 'access-badges', data: $data }"></div>
-                                                        <a data-bind="attr: {href: '/DotNetReport/?linkedreport=true&noparent=true&reportId=' + reportId }" target="_blank" title="Direct Link"><span class="fa fa-link"></span></a>
-                                                        <a href="#" data-bind="click: function() { navigator && navigator.clipboard && navigator.clipboard.writeText('/DotNetReport?linkedreport=true&noparent=true&reportId=' + reportId) }" title="Copy Link"><span class="fa fa-copy"></span></a>
+                                                        <a data-bind="attr: {href: '/DotNetReport/Index.aspx?linkedreport=true&noparent=true&reportId=' + reportId }" target="_blank" title="Direct Link"><span class="fa fa-link"></span></a>
+                                                        <a href="#" data-bind="click: function() { navigator && navigator.clipboard && navigator.clipboard.writeText('/DotNetReport/Index.aspx?linkedreport=true&noparent=true&reportId=' + reportId) }" title="Copy Link"><span class="fa fa-copy"></span></a>
                                                     </div>
                                                 </div>
                                             </div>
@@ -838,9 +838,9 @@ Its Recommended you use it as is, and only change styling as needed to match you
                                                     </div>
                                                 </div>
                                                 <div class="col-md-1" data-bind="visible: $parent.adminMode">
-                                                    <a data-bind="attr: {href: '/DotNetReport?linkedreport=true&noparent=true&reportId=' + reportId }" target="_blank"><span class="fa fa-link"></span></a>
+                                                    <a data-bind="attr: {href: '/DotNetReport/Index.aspx?linkedreport=true&noparent=true&reportId=' + reportId }" target="_blank"><span class="fa fa-link"></span></a>
                                                     &nbsp;
-                                                    <a href="#" data-bind="click: function() { navigator && navigator.clipboard && navigator.clipboard.writeText('/DotNetReport?linkedreport=true&noparent=true&reportId=' + reportId) }">
+                                                    <a href="#" data-bind="click: function() { navigator && navigator.clipboard && navigator.clipboard.writeText('/DotNetReport/Index.aspx?linkedreport=true&noparent=true&reportId=' + reportId) }">
                                                         <span class="fa fa-copy" title="Copy Link"></span>
                                                     </a>
                                                 </div>

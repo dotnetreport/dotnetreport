@@ -12,7 +12,7 @@
                  if (data.d) data = data.d;
                  var svc = "/DotNetReport/ReportService.asmx/";
                  var vm = new reportViewModel({
-                     runReportUrl: "/DotnetReport/Report.aspx",
+                     runReportUrl: "/DotNetReport/Index.aspx",
                      execReportUrl: svc + "RunReport",
                      runLinkReportUrl: svc + "RunReportLink",
                      reportWizard: $("#modal-reportbuilder"),

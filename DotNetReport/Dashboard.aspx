@@ -37,7 +37,7 @@
             var dashboards = [];
             var queryParams = Object.fromEntries((new URLSearchParams(window.location.search)).entries());
             var adminMode = false;
-            if (localStorage) adminMode = localStorage.getItem('reportAdminMode');
+            if (localStorage) adminMode = localStorage.getItem('reportAdminMode') || false;
 
             var svc = "/DotNetReport/ReportService.asmx/";
 
@@ -60,7 +60,7 @@
                     showUsersAccessLink(data);
 
                     var vm = new dashboardViewModel({
-                        runReportUrl: svc + "Report",
+                        runReportUrl: "/DotNetReport/Index.aspx",
                         execReportUrl: svc + "RunReport",
                         runLinkReportUrl: svc + "RunReportLink",
                         lookupListUrl: svc + "GetLookupList",
@@ -81,7 +81,7 @@
                         dataFilters: data.dataFilters,
                         dashboardId: dashboardId,
                         runExportUrl: svc,
-                        printReportUrl: window.location.protocol + "//" + window.location.host + "/DotnetReport/ReportPrint",
+                        printReportUrl: window.location.protocol + "//" + window.location.host + "/DotNetReport/ReportPrint.aspx",
                         getTimeZonesUrl: svc + "GetAllTimezones",
                         getDashbordsUrl: svc + 'GetDashboards',
                         loadSavedDashbordUrl: svc + 'LoadSavedDashboard',
@@ -595,7 +595,7 @@
                             </ul>
                         </li>
                         <li data-bind="visible: ReportType()!='Single'">
-                            <a class="dropdown-item" data-bind="attr: {href: '/DotNetReport?linkedreport=true&noparent=true&reportId=' + ReportID() }" target="_blank">
+                            <a class="dropdown-item" data-bind="attr: {href: '/DotNetReport/Index.aspx?linkedreport=true&noparent=true&reportId=' + ReportID() }" target="_blank">
                                 <span class="fa fa-folder-open"></span> Open Report
                             </a>
                         </li>
