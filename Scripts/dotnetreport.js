@@ -15927,7 +15927,7 @@ var dashboardViewModel = function (options) {
 			if (dashboardId != self.currentDashboard().id) {
 				self.selectDashboard(dashboardId); // loads it through the subscriber
 			} else if (reloadCurrent || dashboardId == 0) {
-				clearDashboardGrid();
+				self.reports([]);
 				self.lineSeparators([]);
 				self.textWidgets([]);
 				clearDashboardGrid();
@@ -15976,14 +15976,14 @@ var dashboardViewModel = function (options) {
 
 	var clearDashboardGrid = function () {
 		var gridEl = document.querySelector('.grid-stack:not(.dash-preview-grid)');
-		if (!gridEl) return;
-		if (gridEl.gridstack) gridEl.gridstack.removeAll(false);
+		if (!gridEl || !gridEl.gridstack) return;
+		gridEl.gridstack.removeAll(false);
 		_.forEach(gridEl.querySelectorAll(':scope > .grid-stack-item'), function (item) { ko.removeNode(item); });
 	};
 
 	self.selectDashboard.subscribe(function (newValue) {
 		if (newValue != self.currentDashboard().id) {			
-			clearDashboardGrid();
+			self.reports([]);
 			self.lineSeparators([]);
 			self.textWidgets([]);
 			clearDashboardGrid();
@@ -16337,7 +16337,7 @@ var dashboardViewModel = function (options) {
 				self.aiDraftWidgets([]);
 				$('#add-dashboard-modal').modal('hide');
 				setTimeout(function () {
-					clearDashboardGrid();
+					self.reports([]);
 					self.lineSeparators([]);
 					self.textWidgets([]);
 					clearDashboardGrid();
@@ -16432,8 +16432,10 @@ var dashboardViewModel = function (options) {
 		if (!grid) return;
 
 		grid.removeAll(false);
+		grid.batchUpdate();
 
 		const gridItems = grid.el.querySelectorAll(':scope > .grid-stack-item');
+		const placed = [];
 		let i = 0;
 
 		gridItems.forEach(item => {
@@ -16450,6 +16452,12 @@ var dashboardViewModel = function (options) {
 				item.setAttribute('gs-w', width || 1);
 				item.setAttribute('gs-h', height || 1);
 				grid.makeWidget(item);
+				placed.push({ item: item, x: x || 0, y: y || 0 });
+		});
+		grid.batchUpdate(false);
+		placed.forEach(function (m) {
+			const node = m.item.gridstackNode;
+			if (node.x !== m.x || node.y !== m.y) self.updatePosition(_.assign(node, { type: m.item.getAttribute('data-type') }));
 		});
 
 		if (!self.arrangeDashboard()) {
@@ -17146,6 +17154,13 @@ var dashboardViewModel = function (options) {
 		const isWidget = item.type !== 'report';
 		const reportId = isWidget ? 0 : parseInt(item.id);
 		const widgetSettings = self.buildWidgetSettings(item);
+		const position = { x: item.x, y: item.y, width: item.w || item.width, height: item.h || item.height };
+		const report = isWidget ? null : _.find(self.reports(), function (r) { return r.ReportID() == reportId; });
+		if (report) {
+			_.forEach(position, function (value, key) { report[key](value); });
+		} else {
+			_.assign(_.find(self.lineSeparators().concat(self.textWidgets()), { id: item.id }), position);
+		}
 		ajaxcall({
 			url: options.apiUrl.replace('CallReportApi', 'CallPostReportApi'),
 			noBlocking: true,
@@ -17223,7 +17238,8 @@ var dashboardViewModel = function (options) {
 	};
 	self.onWidgetChange = function (data) {
 		if (!data || !data.id) return;
-		self.updatePosition(data);
+		const grid = document.querySelector('.grid-stack:not(.dash-preview-grid)')?.gridstack;
+		self.updatePosition(_.find(grid?.engine.nodes, { id: data.id }) || data);
 	};
 
 	self.addLineSeparator = function (data, isload) {
@@ -17243,12 +17259,14 @@ var dashboardViewModel = function (options) {
 						return s.id === itemId;
 					});
 					refreshGrid(self.reports(), false);
+					setTimeout(function () { self.drawChart(); }, 100);
 				});
 			}
 		};
 		self.lineSeparators.push(widget);
 		if (isload !== true) {
 			self.addDashboardWidget({ id: widget.id, x: widget.x, y: widget.y, w: widget.width, h: widget.height, });
+			setTimeout(function () { self.drawChart(); }, 100);
 		}
 		refreshGrid(self.reports(), false);
 	};
@@ -17285,6 +17303,7 @@ var dashboardViewModel = function (options) {
 		self.textWidgets.push(widget);
 		if (isload !== true) {
 			self.addDashboardWidget({ id: widget.id, x: widget.x, y: widget.y, w: widget.width, h: widget.height, });
+			setTimeout(function () { self.drawChart(); }, 100);
 		}
 		refreshGrid(self.reports(), false);
 	};
@@ -17306,6 +17325,7 @@ var dashboardViewModel = function (options) {
 		});
 		return items;
 	});
+	self.dashboardItems.subscribe(clearDashboardGrid, null, 'beforeChange');
 	self.currentTextWidget = ko.observable(null);
 	// fill and border chosen in the text dialog, applied on Save
 	self.textStyle = { backColor: ko.observable(''), border: ko.observable('none'), borderColor: ko.observable('') };
