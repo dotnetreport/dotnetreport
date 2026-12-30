@@ -15927,7 +15927,7 @@ var dashboardViewModel = function (options) {
 			if (dashboardId != self.currentDashboard().id) {
 				self.selectDashboard(dashboardId); // loads it through the subscriber
 			} else if (reloadCurrent || dashboardId == 0) {
-				self.reports([]);
+				clearDashboardGrid();
 				self.lineSeparators([]);
 				self.textWidgets([]);
 				clearDashboardGrid();
@@ -15983,7 +15983,7 @@ var dashboardViewModel = function (options) {
 
 	self.selectDashboard.subscribe(function (newValue) {
 		if (newValue != self.currentDashboard().id) {			
-			self.reports([]);
+			clearDashboardGrid();
 			self.lineSeparators([]);
 			self.textWidgets([]);
 			clearDashboardGrid();
@@ -16337,7 +16337,7 @@ var dashboardViewModel = function (options) {
 				self.aiDraftWidgets([]);
 				$('#add-dashboard-modal').modal('hide');
 				setTimeout(function () {
-					self.reports([]);
+					clearDashboardGrid();
 					self.lineSeparators([]);
 					self.textWidgets([]);
 					clearDashboardGrid();

@@ -615,7 +615,7 @@ namespace ReportBuilder.Web.Controllers
             return Ok(keys);
         }
 
-        [AllowAnonymous]
+        [ValidateAntiForgeryToken]
         [HttpPost]
         public async Task<IActionResult> RunReport(RunReportParameters data)
         {
@@ -676,7 +676,8 @@ namespace ReportBuilder.Web.Controllers
             }
             catch (Exception ex)
             {
-                result = new MatrixResultModel { HasError = true, Exception = ex.Message };
+                Console.Error.WriteLine($"[RunMatrixReport] {ex}");
+                result = new MatrixResultModel { HasError = true, Exception = showSql ? ex.Message : "The report could not be run." };
             }
             return new JsonResult(result, new JsonSerializerOptions() { PropertyNamingPolicy = null });
         }
@@ -1044,12 +1045,13 @@ namespace ReportBuilder.Web.Controllers
 
             catch (Exception ex)
             {
+                Console.Error.WriteLine($"[RunReport] {ex}");
                 var model = new DotNetReportResultModel
                 {
                     ReportData = new DotNetReportDataModel(),
                     ReportSql = showSql ? sql : " ",
                     HasError = true,
-                    Exception = ex.Message,
+                    Exception = showSql ? ex.Message : "The report could not be run.",
                     ReportDebug = Request.Host.Host.Contains("localhost"),
                 };
 
