@@ -150,17 +150,28 @@ namespace ReportBuilder.WebForms.DotNetReport
         public async Task<object> SaveExportSession(string clientId, string userId, string currentUserRole, string dataFilters)
         {
 
-            var settings = new DotNetReportSettings
+            DotNetReportSettings settings;
+            if (Context.User?.Identity?.IsAuthenticated == true)
             {
-                ClientId = HttpUtility.HtmlDecode(clientId ?? ""),
-                UserId = HttpUtility.HtmlDecode(userId ?? ""),
-                CurrentUserRole = HttpUtility.HtmlDecode(currentUserRole ?? "")
-                    .Split(',', (char)StringSplitOptions.RemoveEmptyEntries)
-                    .ToList(),
-                DataFilters = string.IsNullOrEmpty(dataFilters)
-                    ? new { }
-                    : JsonConvert.DeserializeObject<object>(HttpUtility.HtmlDecode(dataFilters)) ?? new { }
-            };
+                settings = GetSettings();
+            }
+            else
+            {
+                if (!IsValidExportSessionKey(Context.Request.Headers["X-DotNetReport-Export-Key"]))
+                    throw new Exception("Unauthorized");
+
+                settings = new DotNetReportSettings
+                {
+                    ClientId = HttpUtility.HtmlDecode(clientId ?? ""),
+                    UserId = HttpUtility.HtmlDecode(userId ?? ""),
+                    CurrentUserRole = HttpUtility.HtmlDecode(currentUserRole ?? "")
+                        .Split(',', (char)StringSplitOptions.RemoveEmptyEntries)
+                        .ToList(),
+                    DataFilters = string.IsNullOrEmpty(dataFilters)
+                        ? new { }
+                        : JsonConvert.DeserializeObject<object>(HttpUtility.HtmlDecode(dataFilters)) ?? new { }
+                };
+            }
 
             var exportId = ExportSessionStore.Save(settings);
             return exportId;
@@ -938,12 +949,13 @@ namespace ReportBuilder.WebForms.DotNetReport
 
             catch (Exception ex)
             {
+                System.Diagnostics.Trace.TraceError($"[RunReport] {ex}");
                 var model = new DotNetReportResultModel
                 {
                     ReportData = new DotNetReportDataModel(),
                     ReportSql = showSql ? sql : " ",
                     HasError = true,
-                    Exception = ex.Message,
+                    Exception = showSql ? ex.Message : "The report could not be run.",
                     ReportDebug = Context.Request.Url.Host.Contains("localhost"),
                 };
 
@@ -997,7 +1009,8 @@ namespace ReportBuilder.WebForms.DotNetReport
             }
             catch (Exception ex)
             {
-                result = new MatrixResultModel { HasError = true, Exception = ex.Message };
+                System.Diagnostics.Trace.TraceError($"[RunMatrixReport] {ex}");
+                result = new MatrixResultModel { HasError = true, Exception = showSql ? ex.Message : "The report could not be run." };
             }
             return result;
         }
@@ -1669,6 +1682,10 @@ namespace ReportBuilder.WebForms.DotNetReport
                 }
                 sql = TryDecrypt(HttpUtility.HtmlDecode(reportSql));
                 sql = ConvertTopQuery(sql, DotNetReportHelper.dbtype);
+                if (!DotNetReportHelper.IsReadOnlySelectSql(sql, out var sqlReason))
+                {
+                    throw new Exception("Invalid SQL: " + sqlReason);
+                }
 
                 List<string> fields = new List<string>();
                 List<string> sqlFields = new List<string>();
@@ -2551,6 +2568,17 @@ namespace ReportBuilder.WebForms.DotNetReport
             public bool hasAccess { get; set; }
             public string access { get; set; }
         }
+        private static bool IsValidExportSessionKey(string providedKey)
+        {
+            var exportKey = DotNetReportHelper.GetSetting("exportSessionKey");
+            if (string.IsNullOrEmpty(exportKey) || string.IsNullOrEmpty(providedKey)) return false;
+
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                return sha.ComputeHash(Encoding.UTF8.GetBytes(exportKey)).SequenceEqual(sha.ComputeHash(Encoding.UTF8.GetBytes(providedKey)));
+            }
+        }
+
         private async Task ValidateAccess(string userId, string reportSql = "", int reportId = 0, int dashboardId = 0, int folderId = 0, bool adminMode = false)
         {
             var isValid = true;
