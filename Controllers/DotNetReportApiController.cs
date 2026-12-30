@@ -144,26 +144,54 @@ namespace ReportBuilder.Web.Controllers
         }
 
         // Allow Anonymous by design for hosts serving views from a separate project. Caller must be authenticated,
-        // or send dotNetReport:exportSessionKey server-to-server. 
+        // or send dotNetReport.exportSessionKey server-to-server. 
         [HttpPost]
         [AllowAnonymous]
         public async Task<ActionResult> SaveExportSession(SaveExportSessionRequest data)
         {
-            var settings = new DotNetReportSettings
+            DotNetReportSettings settings;
+
+            if (User?.Identity?.IsAuthenticated == true)
             {
-                ClientId = HttpUtility.HtmlDecode(data?.clientId ?? ""),
-                UserId = HttpUtility.HtmlDecode(data?.userId ?? ""),
-                CurrentUserRole = HttpUtility.HtmlDecode(data?.currentUserRole ?? "")
-                    .Split(',', (char)StringSplitOptions.RemoveEmptyEntries)
-                    .ToList(),
-                DataFilters = string.IsNullOrEmpty(data?.dataFilters)
-                    ? new { }
-                    : JsonSerializer.Deserialize<object>(HttpUtility.HtmlDecode(data.dataFilters)) ?? new { }
-            };
+                settings = GetSettings();
+            }
+            else
+            {
+                if (!IsValidExportSessionKey(Request.Headers["X-DotNetReport-Export-Key"]))
+                {
+                    Response.StatusCode = (int)HttpStatusCode.Unauthorized;
+                    Response.SuppressFormsAuthenticationRedirect = true;
+                    Response.TrySkipIisCustomErrors = true;
+                    return Json(new { Message = "Export sessions can only be created by an authenticated user or a host supplying dotNetReport.exportSessionKey" }, JsonRequestBehavior.AllowGet);
+                }
+
+                settings = new DotNetReportSettings
+                {
+                    ClientId = HttpUtility.HtmlDecode(data?.clientId ?? ""),
+                    UserId = HttpUtility.HtmlDecode(data?.userId ?? ""),
+                    CurrentUserRole = HttpUtility.HtmlDecode(data?.currentUserRole ?? "")
+                        .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                        .ToList(),
+                    DataFilters = string.IsNullOrEmpty(data?.dataFilters)
+                        ? new { }
+                        : JsonSerializer.Deserialize<object>(HttpUtility.HtmlDecode(data.dataFilters)) ?? new { }
+                };
+            }
 
             var exportId = ExportSessionStore.Save(settings);
             return Json(exportId, JsonRequestBehavior.AllowGet);
 
+        }
+
+        private static bool IsValidExportSessionKey(string providedKey)
+        {
+            var exportKey = DotNetReportHelper.GetSetting("exportSessionKey");
+            if (string.IsNullOrEmpty(exportKey) || string.IsNullOrEmpty(providedKey)) return false;
+
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                return sha.ComputeHash(Encoding.UTF8.GetBytes(exportKey)).SequenceEqual(sha.ComputeHash(Encoding.UTF8.GetBytes(providedKey)));
+            }
         }
 
         [AllowAnonymous]
@@ -585,7 +613,7 @@ namespace ReportBuilder.Web.Controllers
             return Json(keys, JsonRequestBehavior.AllowGet);
         }
 
-        [AllowAnonymous]
+        [ValidateAntiForgeryToken]
         [HttpPost]
         public async Task<JsonResult> RunReport(RunReportParameters data)
         {
@@ -647,7 +675,8 @@ namespace ReportBuilder.Web.Controllers
             }
             catch (Exception ex)
             {
-                result = new MatrixResultModel { HasError = true, Exception = ex.Message };
+                Console.Error.WriteLine($"[RunMatrixReport] {ex}");
+                result = new MatrixResultModel { HasError = true, Exception = showSql ? ex.Message : "The report could not be run." };
             }
             return new JsonResult { Data = result, MaxJsonLength = int.MaxValue, JsonRequestBehavior = JsonRequestBehavior.AllowGet };
         }
@@ -1046,12 +1075,13 @@ namespace ReportBuilder.Web.Controllers
 
             catch (Exception ex)
             {
+                Console.Error.WriteLine($"[RunReport] {ex}");
                 var model = new DotNetReportResultModel
                 {
                     ReportData = new DotNetReportDataModel(),
                     ReportSql = showSql ? sql : " ",
                     HasError = true,
-                    Exception = ex.Message,
+                    Exception = showSql ? ex.Message : "The report could not be run.",
                     ReportDebug = Request.Url.Host.Contains("localhost"),
                 };
 

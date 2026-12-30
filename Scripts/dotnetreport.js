@@ -15892,6 +15892,7 @@ var dashboardViewModel = function (options) {
 			if (dashboardId != self.currentDashboard().id) {
 				self.selectDashboard(dashboardId); // loads it through the subscriber
 			} else if (reloadCurrent || dashboardId == 0) {
+				clearDashboardGrid();
 				self.lineSeparators([]);
 				self.textWidgets([]);
 				self.loadDashboard(dashboardId);
@@ -15938,8 +15939,16 @@ var dashboardViewModel = function (options) {
 		return overlaps;
 	}
 
+	var clearDashboardGrid = function () {
+		var gridEl = document.querySelector('.grid-stack:not(.dash-preview-grid)');
+		if (!gridEl) return;
+		if (gridEl.gridstack) gridEl.gridstack.removeAll(false);
+		_.forEach(gridEl.querySelectorAll(':scope > .grid-stack-item'), function (item) { ko.removeNode(item); });
+	};
+
 	self.selectDashboard.subscribe(function (newValue) {
 		if (newValue != self.currentDashboard().id) {			
+			clearDashboardGrid();
 			self.lineSeparators([]);
 			self.textWidgets([]);
 			self.loadDashboard(newValue);
@@ -16296,6 +16305,7 @@ var dashboardViewModel = function (options) {
 				self.aiDraftWidgets([]);
 				$('#add-dashboard-modal').modal('hide');
 				setTimeout(function () {
+					clearDashboardGrid();
 					self.lineSeparators([]);
 					self.textWidgets([]);
 					var loaded = self.loadDashboard(result.id);
