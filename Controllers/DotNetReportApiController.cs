@@ -1845,6 +1845,32 @@ namespace ReportBuilder.Web.Controllers
             return warning;
         }
 
+        public class TestCustomFunctionCall
+        {
+            public CustomFunctionModel Function { get; set; } = new CustomFunctionModel();
+            public List<string?> Values { get; set; } = new List<string?>();
+        }
+
+        [ValidateAntiForgeryToken]
+        [HttpPost]
+        public async Task<IActionResult> TestCustomFunction(TestCustomFunctionCall data)
+        {
+            if (!GetSettings().CanUseAdminMode)
+            {
+                return StatusCode(403, new { Message = "You are not authorized to perform this action" });
+            }
+            try
+            {
+                var functions = await DotNetReportHelper.GetApiFunctions();
+                var result = DynamicCodeRunner.TestFunction(functions, data.Function, data.Values);
+                return Ok(new { success = true, result = result?.ToString(), type = result?.GetType().Name });
+            }
+            catch (Exception ex)
+            {
+                return Ok(new { success = false, errorMessage = ex.Message });
+            }
+        }
+
         [HttpPost]
         public async Task<IActionResult> BuildDynamicFunctions()
         {

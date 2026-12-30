@@ -1,7 +1,9 @@
 ﻿using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using System.Data;
+using System.Globalization;
 using System.Reflection;
+using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 
 namespace ReportBuilder.Web.Models
@@ -117,6 +119,70 @@ namespace ReportBuilder.Web.Models
         }
 
 
+        public static object? TestFunction(List<CustomFunctionModel> functions, CustomFunctionModel function, List<string?> values)
+        {
+            var all = functions.Where(f => f.Id != function.Id && f.Name != function.Name).Append(function).ToList();
+            var references = AppDomain.CurrentDomain
+                .GetAssemblies()
+                .Where(a => !a.IsDynamic && !string.IsNullOrEmpty(a.Location) && a.GetName().Name != "DynamicAssembly")
+                .Select(a => MetadataReference.CreateFromFile(a.Location));
+            var compilation = CSharpCompilation.Create(
+                "DynamicAssembly",
+                new[] { CSharpSyntaxTree.ParseText(GenerateExecutableCode(all, true)) },
+                references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+            using var ms = new MemoryStream();
+            var emitResult = compilation.Emit(ms);
+            if (!emitResult.Success)
+            {
+                throw new Exception(string.Join(Environment.NewLine, emitResult.Diagnostics
+                    .Where(d => d.Severity == DiagnosticSeverity.Error)
+                    .Select(d =>
+                    {
+                        var line = d.Location.GetMappedLineSpan();
+                        return (line.HasMappedPath ? $"{line.Path}, line {line.StartLinePosition.Line + 1}: " : "") + d.GetMessage();
+                    })
+                    .Distinct()));
+            }
+
+            ms.Position = 0;
+            var context = new AssemblyLoadContext("CustomFunctionTest", isCollectible: true);
+            try
+            {
+                var method = context.LoadFromStream(ms).GetType("DynamicAssembly.DynamicClass")!.GetMethod(function.Name)!;
+                var arguments = function.Parameters.Select((p, i) => ParseTestValue(p.DataType, i < values.Count ? values[i] : null)).ToArray();
+                var run = Task.Run(() => method.Invoke(null, BindingFlags.OptionalParamBinding | BindingFlags.InvokeMethod, null, arguments, CultureInfo.CurrentCulture));
+                if (!run.Wait(TimeSpan.FromSeconds(10))) throw new Exception("The function did not finish within 10 seconds.");
+                return run.Result;
+            }
+            catch (AggregateException ex) when (ex.InnerException is TargetInvocationException { InnerException: not null } target)
+            {
+                throw new Exception($"{target.InnerException.GetType().Name}: {target.InnerException.Message}");
+            }
+            catch (AggregateException ex) when (ex.InnerException != null)
+            {
+                throw new Exception(ex.InnerException.Message);
+            }
+            finally
+            {
+                context.Unload();
+            }
+        }
+
+        private static object ParseTestValue(string dataType, string? value)
+        {
+            if (string.IsNullOrEmpty(value)) return Type.Missing;
+            if (dataType == "string") return value;
+            if (dataType == "float" && float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var single)) return single;
+            if (value.Length > 1 && value[0] == '"' && value[^1] == '"') return value[1..^1];
+            if (int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var whole)) return whole;
+            if (long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var large)) return large;
+            if (double.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number)) return number;
+            if (bool.TryParse(value, out var flag)) return flag;
+            return value;
+        }
+
         private static string GetDefaultValue(string dataType, string defaultValue)
         {
             switch (dataType)
@@ -129,13 +195,15 @@ namespace ReportBuilder.Web.Models
             }
         }
 
-        public static string GenerateFunctionCode(CustomFunctionModel model)
+        public static string GenerateFunctionCode(CustomFunctionModel model, bool trackLines = false)
         {
             string parameterList = string.Join(", ", model.Parameters.Select(p => $"{(string.IsNullOrEmpty(p.DataType) ? "object" : p.DataType)} {p.ParameterName} = {GetDefaultValue(p.DataType, p.DefaultValue)}"));
 
             return "        public static " + (string.IsNullOrEmpty(model.ResultDataType) ? "object" : model.ResultDataType) + " " + model.Name + "(" + parameterList + ")\n" +
                    "        {\n" +
+                   (trackLines ? "#line 1 \"" + Regex.Replace(model.Name, "[\"\r\n]", "") + "\"\n" : "") +
                    "            " + model.Code + "\n" +
+                   (trackLines ? "#line default\n" : "") +
                    "        }\n";
         }
 
@@ -183,7 +251,7 @@ namespace ReportBuilder.Web.Models
         }
 
 
-        private static string GenerateExecutableCode(List<CustomFunctionModel> functions)
+        private static string GenerateExecutableCode(List<CustomFunctionModel> functions, bool trackLines = false)
         {
             var dynamicCode =
                 "using System;\n" +
@@ -194,7 +262,7 @@ namespace ReportBuilder.Web.Models
 
             foreach (var f in functions)
             {
-                dynamicCode += GenerateFunctionCode(f);
+                dynamicCode += GenerateFunctionCode(f, trackLines);
             }
 
             dynamicCode +=

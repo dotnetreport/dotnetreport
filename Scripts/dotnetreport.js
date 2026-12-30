@@ -7339,15 +7339,18 @@ var reportViewModel = function (options) {
 	self.formulaDecimalPlaces = ko.observable();
 	self.selectedFunction = ko.observable();
 	self.currentFormulaField = ko.observable(null);
-	var codeEditor;
+	self.functionExpression = ko.observable('');
+	self.functionExpressionEditor = {
+		value: self.functionExpression,
+		create: function (element) { return new functionEditor(options, element); },
+		layout: function () { return self.activeDesign(); }
+	};
 	self.designFunctionField = function () {
 		if (self.isFunctionField()) {
-			codeEditor = null;
 			self.isFunctionField(false);
 		} else {
-			codeEditor = null;
+			self.functionExpression('');
 			self.isFunctionField(true);
-			codeEditor = new functionEditor(options);
 			setTimeout(function () {
 				var target = document.getElementById("customFunctionSection");
 				if (target) {
@@ -7531,7 +7534,7 @@ var reportViewModel = function (options) {
 			return;
 		}
 
-		var input = codeEditor.getValue();
+		var input = self.functionExpression();
 		if (!input) {
 			toastr.error("Please define your function");
 			return;
@@ -7582,7 +7585,7 @@ var reportViewModel = function (options) {
 	self.editFormulaField = function (field) {
 		if (field.fieldSettings && field.fieldSettings.functionConfig && Object.keys(field.fieldSettings.functionConfig).length > 0) {
 			self.designFunctionField();
-			codeEditor.setValue(field.fieldSettings.functionConfig.input);
+			self.functionExpression(field.fieldSettings.functionConfig.input || '');
 			self.isFunctionField(true);
 		}
 		else {
@@ -15532,10 +15535,36 @@ var sqlFieldModel = function (options) {
 	};
 }
 
-var functionEditor = function (options) {
-	var editor = CodeMirror.fromTextArea(document.getElementById("function-code"), {
+ko.bindingHandlers.functionExpression = {
+	init: function (element, valueAccessor) {
+		var settings = valueAccessor();
+		if (!window.CodeMirror) {
+			ko.applyBindingsToNode(element, { textInput: settings.value });
+			return;
+		}
+		element.value = settings.value() || '';
+		var editor = settings.create(element);
+		editor.on('change', function () { settings.value(editor.getValue()); });
+		ko.computed({
+			read: function () {
+				var value = settings.value() || '';
+				if (editor.getValue() !== value) editor.setValue(value);
+			},
+			disposeWhenNodeIsRemoved: element
+		});
+		ko.computed({
+			read: function () {
+				settings.layout();
+				setTimeout(function () { editor.refresh(); }, 0);
+			},
+			disposeWhenNodeIsRemoved: element
+		});
+	}
+};
+
+var functionEditor = function (options, element) {
+	var editor = CodeMirror.fromTextArea(element, {
 		mode: 'text',
-		gutters: ["CodeMirror-lint-markers"],
 		lineNumbers: false,
 		lineWrapping: false,
 		matchBrackets: true,

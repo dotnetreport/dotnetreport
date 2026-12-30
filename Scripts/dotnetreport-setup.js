@@ -3535,6 +3535,20 @@ var tablesViewModel = function (options, keys, previewData, activeTable) {
 	}
 }
 
+var addListPaging = function (list) {
+	list.pager = new pagerViewModel({ autoPage: true, pageSize: 10 });
+	list.pager.totalRecords(list.filtered().length);
+	list.filtered.subscribe(function (items) {
+		list.pager.totalRecords(items.length);
+		if (list.pager.currentPage() > list.pager.pages()) list.pager.currentPage(1);
+	});
+	list.search.subscribe(function () { list.pager.currentPage(1); });
+	list.paged = ko.pureComputed(function () {
+		var start = (list.pager.currentPage() - 1) * list.pager.pageSize();
+		return list.filtered().slice(start, start + list.pager.pageSize());
+	});
+};
+
 var proceduresViewModel = function (options) {
 	var self = this;
 	self.savedProcedures = ko.mapping.fromJS(options.model.Procedures, {
@@ -3964,6 +3978,7 @@ var settingPageViewModel = function (options) {
 	self.isEnterprise = ko.observable(false);
 	self.canCopyReport = ko.observable(true);
 	self.useFunctions = ko.observable(false);
+	self.functionsEnabled = ko.observable(false);
 	self.showScheduling = ko.observable(true);
 	self.showDesignerHints = ko.observable(true);
 	self.defaultDateFormat = ko.observable('United States');
@@ -4035,6 +4050,7 @@ var settingPageViewModel = function (options) {
 	self.saveAppSettings = function () {
 
 		if (this.isValidforAppSetting()) {
+			var savedFunctions = self.isEnterprise() ? !!self.useFunctions() : false;
 			return ajaxcall({
 				url: options.apiUrl,
 				type: 'POST',
@@ -4065,7 +4081,7 @@ var settingPageViewModel = function (options) {
 							showPageSize: self.showPageSize(),
 							showImportExport: self.showImportExport(),
 							canCopyReport: self.canCopyReport(),
-							useFunctions: self.isEnterprise() ? self.useFunctions() : false,
+							useFunctions: savedFunctions,
 							showScheduling: self.showScheduling(),
 								showDesignerHints: self.showDesignerHints(),
 								defaultDateFormat: self.defaultDateFormat(),
@@ -4079,6 +4095,7 @@ var settingPageViewModel = function (options) {
 			}).done(function (response) {
 				if (response) {
 					if (response.success) {
+						self.functionsEnabled(savedFunctions);
 						toastr.success('Account Settings Updated');
 					} else {
 						toastr.error(response.message);
@@ -4091,9 +4108,6 @@ var settingPageViewModel = function (options) {
 		};
 
 	}
-	self.canAddFunction = ko.computed(function () {
-		return self.isEnterprise() && self.useFunctions();
-	});
 	self.getAppSettings = function () {
 
 		return ajaxcall({
@@ -4138,7 +4152,8 @@ var settingPageViewModel = function (options) {
 					self.useFunctions(settings.useFunctions === true);
 				} else {
 					self.useFunctions(false);
-				}			
+				}
+				self.functionsEnabled(self.useFunctions());
 				self.showScheduling(settings.showScheduling);
 				self.showDesignerHints(settings.showDesignerHints !== false);
 				self.defaultDateFormat(settings.defaultDateFormat || 'United States');
@@ -4261,83 +4276,127 @@ var settingPageViewModel = function (options) {
 	};
 	self.getAppSettings();
 }
+ko.bindingHandlers.functionCode = {
+	init: function (element, valueAccessor) {
+		var code = valueAccessor();
+		if (!window.CodeMirror) {
+			ko.applyBindingsToNode(element, { textInput: code });
+			return;
+		}
+		element.value = code() || '';
+		var editor = CodeMirror.fromTextArea(element, {
+			lineNumbers: true,
+			mode: 'text/x-csharp',
+			theme: 'default',
+			matchBrackets: true,
+			autoCloseBrackets: true
+		});
+		editor.on('change', function () { code(editor.getValue()); });
+		setTimeout(function () { editor.refresh(); }, 0);
+	}
+};
+
 var customFunctionManageModel = function (options, keys) {
 	var self = this;
 	self.keys = keys;
-	var codeEditor;
-	var validator = new validation();
-	function updateCodeEditor(code) {
-		if (codeEditor) {
-			codeEditor.setValue(code)
-		}
-	}
-	self.updateCodeEditorMode = function (functionModel) {
-		var mode = functionModel.functionType() === "javascript" ? "javascript" : "text/x-csharp";
-		codeEditor.setOption("mode", mode);
-	};
-
-	self.functions = ko.observableArray([]);
+	self.functions = ko.observableArray(_.map(options.model.Functions, function (x) { return new customFunctionModel(x); }));
 	self.search = ko.observable('');
-
-	_.forEach(options.model.Functions, function (x) {
-		self.functions.push(new customFunctionModel(x));
+	self.filtered = ko.pureComputed(function () {
+		var search = _.trim(self.search()).toLowerCase();
+		return _.filter(self.functions(), function (f) { return !search || (f.name() + ' ' + f.description()).toLowerCase().indexOf(search) >= 0; });
 	});
-
-	self.savedProcedures = ko.mapping.fromJS(options.model.Procedures, {
-		'ignore': ["TableName"]
-	});
-
-	self.filteredFunctions = ko.computed(function () {
-		var search = self.search().toLowerCase();
-		return ko.utils.arrayFilter(self.functions(), function (functionModel) {
-			return functionModel.name().toLowerCase().indexOf(search) >= 0;
-		});
-	});
+	addListPaging(self);
 
 	self.selectedFunction = ko.observable();
+	self.showErrors = ko.observable(false);
+	var saved = ko.observable('');
 
-	self.selectFunction = function (functionModel) {
-		validator.clearForm('#custom-sql-modal');
-		self.selectedFunction(functionModel);
-		setTimeout(function () {
-			if (codeEditor) {
-				codeEditor.toTextArea();
-			}
-			// Create a new CodeMirror instance
-			codeEditor = CodeMirror.fromTextArea(document.getElementById("codeEditor"), {
-				lineNumbers: true,
-				mode: functionModel.functionType() === "javascript" ? "text/javascript" : "text/x-csharp",
-				theme: 'default', // Replace 'default' with the theme you've chosen
-				lint: {
-					esversion: 6, // Enable ES6 
-				},
-				gutters: ["CodeMirror-lint-markers"], // Add gutters for lint markers
-			});
-			codeEditor.setValue(functionModel.code());
-		}, 500);
+	function snapshot(f) {
+		return {
+			Id: f.id(),
+			Name: f.name(),
+			Namespace: f.namespace(),
+			Description: f.description(),
+			FunctionType: f.functionType() || 'csharp',
+			ResultDataType: f.resultDataType(),
+			Code: (f.code() || '').replace(/\r\n?/g, '\n'),
+			Parameters: _.map(f.parameters(), function (p) {
+				return { ParameterName: p.parameterName(), DisplayName: p.displayName(), Description: p.description(), DataType: p.datatype(), Required: p.required() !== false };
+			})
+		};
+	}
+	function open(f) {
+		self.selectedFunction(new customFunctionModel(snapshot(f)));
+		saved(JSON.stringify(snapshot(self.selectedFunction())));
+		self.showErrors(false);
+	}
+	self.isDirty = ko.pureComputed(function () { return !!self.selectedFunction() && JSON.stringify(snapshot(self.selectedFunction())) !== saved(); });
+	self.nameMissing = ko.pureComputed(function () { return self.showErrors() && !!self.selectedFunction() && !_.trim(self.selectedFunction().name()); });
+	function ifClean(next) {
+		if (!self.isDirty()) return next();
+		bootbox.confirm('Discard the changes to this Custom Function?', function (ok) { if (ok) next(); });
+	}
+	self.typeText = function (f) { return f.functionType() === 'javascript' ? 'JavaScript' : 'C#'; };
+
+	self.selectFunction = function (f) {
+		if (self.selectedFunction() && self.selectedFunction().id() === f.id()) return;
+		ifClean(function () { open(f); });
 	};
-
 	self.createNewFunction = function () {
-		validator.clearForm('#custom-sql-modal');
-		var newFunction = new customFunctionModel();
-		var newFunctionCount = self.functions().length + 1;
-		newFunction.name("New Function " + newFunctionCount);
-		self.selectFunction(newFunction);
+		ifClean(function () {
+			open(new customFunctionModel());
+			setTimeout(function () { $('#function-name').editable('show'); }, 0);
+		});
 	};
+	self.cancelEdit = function () { ifClean(function () { self.selectedFunction(null); }); };
+	self.test = ko.observable(null);
+	var testValues = {};
+	self.openTest = function () {
+		self.showErrors(true);
+		if (!validate()) return;
+		var f = self.selectedFunction();
+		self.test({
+			name: f.name(),
+			parameters: _.map(f.parameters(), function (p) {
+				return { name: p.parameterName(), description: p.description(), value: ko.observable(testValues[p.parameterName()] || '') };
+			}),
+			result: ko.observable(null)
+		});
+		$('#function-test-modal').modal('show');
+	};
+	self.runTest = function () {
+		var t = self.test();
+		_.forEach(t.parameters, function (p) { testValues[p.name] = p.value(); });
+		t.result(null);
+		return ajaxcall({
+			url: options.testCustomFunctionUrl,
+			type: 'POST',
+			data: JSON.stringify({
+				Function: snapshot(self.selectedFunction()),
+				Values: _.map(t.parameters, function (p) { return p.value(); })
+			})
+		}).done(function (r) {
+			r = r || {};
+			t.result({ error: r.success ? '' : r.errorMessage || r.Message || 'The function returned an error.', value: r.result == null ? '(null)' : r.result === '' ? '(blank)' : r.result, type: r.type || '' });
+		});
+	};
+	self.parameterMoved = function () { self.selectedFunction().parameters.valueHasMutated(); };
 
-	self.saveFunction = function () {
-		var valid = validator.validateForm('#functions');
+	function validate() {
+		var f = self.selectedFunction();
+		var valid = true;
+		self.showErrors(true);
+		f.name(_.trim(f.name()));
 
-		if (!self.selectedFunction().name()) {
+		if (!f.name()) {
 			toastr.error("Function name is required");
 			valid = false;
 		}
-
-		var existingFunctionIndex = self.functions().findIndex(function (func) {
-			return func.name() === self.selectedFunction().name();
-		});
-
-		if (existingFunctionIndex !== -1 && self.functions()[existingFunctionIndex] !== self.selectedFunction()) {
+		else if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(f.name())) {
+			toastr.error("Function name must start with a letter and can only contain letters, numbers and underscores");
+			valid = false;
+		}
+		else if (_.some(self.functions(), function (x) { return x.id() !== f.id() && x.name() === f.name(); })) {
 			toastr.error("Function name is already in use");
 			valid = false;
 		}
@@ -4360,25 +4419,14 @@ var customFunctionManageModel = function (options, keys) {
 			valid = false;
 		}
 
-		var currentCode = codeEditor.getValue();
+		return valid;
+	}
 
-		if (self.selectedFunction().functionType() === 'javascript') {
-			// Validate JavaScript code using JSHint
-			var _valid = JSHINT(currentCode);
-			if (!_valid) {
-				var error = JSHINT.errors[0];
-				toastr.error("JavaScript Error: " + error.reason + " on line " + error.line);
-				valid = false;
-			}
-		}
+	self.saveFunction = function () {
+		if (!validate()) return;
+		var f = self.selectedFunction();
 
-		if (!valid) {
-			return;
-		}
-
-		self.selectedFunction().code(currentCode);
-
-		var e = ko.mapping.toJS(self.selectedFunction(), {
+		var e = ko.mapping.toJS(f, {
 			'ignore': []
 		});
 
@@ -4395,24 +4443,20 @@ var customFunctionManageModel = function (options, keys) {
 			})
 		}).done(function (result) {
 			if (!result) {
-				toastr.error('Error saving Function: ' + result.Message);
+				toastr.error('Error saving Function');
 				return false;
 			}
 
-			self.selectedFunction().id(result);
-			if (existingFunctionIndex !== -1) {
-				// Update existing function
-				self.functions.splice(existingFunctionIndex, 1, self.selectedFunction());
-			} else {
-				// Add new function
-				self.functions.push(self.selectedFunction());
-			}
+			var existing = _.find(self.functions(), function (x) { return x.id() === f.id(); });
+			f.id(result);
+			var item = new customFunctionModel(snapshot(f));
+			if (existing) self.functions.replace(existing, item);
+			else self.functions.push(item);
+			if (self.selectedFunction() === f) saved(JSON.stringify(snapshot(f)));
 
 			toastr.success('Function saved successfully');
 
-			self.buildCustomFunctions().done(function () {
-				
-			});
+			self.buildCustomFunctions();
 		});
 	};
 
@@ -4430,7 +4474,7 @@ var customFunctionManageModel = function (options, keys) {
 		});
 	}
 	self.deleteFunction = function (functionModel) {
-		bootbox.confirm("Are you sure you want to delete this function?", function (result) {
+		bootbox.confirm("Are you sure you would like to delete the Custom Function '" + _.escape(functionModel.name()) + "'?", function (result) {
 			if (result) {
 				ajaxcall({
 					url: options.apiUrl,
@@ -4444,9 +4488,9 @@ var customFunctionManageModel = function (options, keys) {
 						})
 					})
 				}).done(function () {
-					toastr.success("Deleted Function " + functionModel.name());
-					self.functions.remove(functionModel);
-					if (self.selectedFunction() === functionModel) {
+					toastr.success("Deleted Function " + _.escape(functionModel.name()));
+					self.functions.remove(function (x) { return x.id() === functionModel.id(); });
+					if (self.selectedFunction() && self.selectedFunction().id() === functionModel.id()) {
 						self.selectedFunction(null);
 					}
 
@@ -4455,22 +4499,6 @@ var customFunctionManageModel = function (options, keys) {
 			}
 		});
 	}
-
-	self.cancelEdit = function () {
-		bootbox.confirm("Are you sure you want to cancel your changes?", function (result) {
-			if (result) {
-				self.selectedFunction(null);
-			}
-		});
-	};
-
-	ko.computed(function () {
-		var selectedFunction = ko.unwrap(self.selectedFunction);
-		if (selectedFunction) {
-			var code = selectedFunction.code();
-			if (code) updateCodeEditor(selectedFunction.code());
-		}
-	});
 };
 
 var customFunctionParameterModel = function (options, parentParameters) {
@@ -4538,7 +4566,7 @@ var customFunctionModel = function (options) {
 	};
 
 	self.removeParameter = function (parameter) {
-		bootbox.confirm("Are you sure you want to delete this parameter?", function (result) {
+		bootbox.confirm("Are you sure you would like to remove this argument?", function (result) {
 			if (result) {
 				self.parameters.remove(parameter);
 			}

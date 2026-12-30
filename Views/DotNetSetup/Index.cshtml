@@ -98,6 +98,7 @@
                     onlyApi: queryParams.onlyApi !== 'false',
                     loadSchemaUrl: '@Url.Action("LoadSetupSchema", "DotNetReportApi")',
                     buildDynamicFunctionsUrl: '@Url.Action("BuildDynamicFunctions", "DotNetReportApi")',
+                    testCustomFunctionUrl: '@Url.Action("TestCustomFunction", "DotNetReportApi")',
                     currentUserId: model.CurrentUserId
                 };
 
@@ -173,7 +174,7 @@
                     <i class="fa fa-code"></i> Stored Procs
                 </a>
             </li>
-            <li role="presentation" class="nav-item" style="display: none;" data-bind="visible: settings.useFunctions">
+            <li role="presentation" class="nav-item" style="display: none;" data-bind="visible: settings.functionsEnabled">
                 <a class="nav-link" href="#functions" aria-controls="functions" role="tab" data-bs-toggle="tab">
                     <i class="fa fa-cogs"></i> Custom Functions
                 </a>
@@ -1266,104 +1267,120 @@
             </div>
         </div>
         <div role="tabpanel" class="tab-pane" id="functions" data-bind="with: Functions">
-            <b>Custom Functions</b>
-            <p>
-                Create and manage Custom Function that you can use in building Reports and Dashboards
-            </p>
-            <button class="btn btn-sm btn-primary" data-bind="visible: $root.settings.canAddFunction,click: createNewFunction">Add new Function</button>
-            <button class="btn btn-sm btn-primary" data-bind="click: buildCustomFunctions">Rebuild Functions Library</button>
-            <br />
-            <hr />
-
-            <div class="container-fluid">
-                <div class="row">
-                    <div class="col-md-3 border-end" style="height: 100vh; overflow-y: auto;">
-                        <input id="searchInput" class="form-control mb-2" type="text" placeholder="Search..." data-bind="value: search, valueUpdate: 'input', visible: functions().length > 0">
-                        <ul class="list-group" data-bind="foreach: filteredFunctions">
-                            <li class="list-group-item d-flex justify-content-between align-items-center">
-                                <span data-bind="text: name"></span>
-                                <div>
-                                    <button class="btn btn-primary btn-sm" data-bind="click: $parent.selectFunction">Edit</button>
-                                    <button class="btn btn-danger btn-sm" data-bind="click: function() { $parent.deleteFunction($data) }">Delete</button>
-                                </div>
-                            </li>
-                        </ul>
-                        <div data-bind="if: functions().length == 0">
-                            No Functions found
+            <div class="dr-tables-intro">
+                <h5 class="mb-1">Custom Functions</h5>
+                <p class="text-muted mb-0">Create and manage functions that can be used in building Reports and Dashboards. Functions can help translate report data fields using custom code you can write.</p>
+            </div>
+            <div class="dr-tables-toolbar">
+                <div class="dr-tables-search">
+                    <i class="fa fa-search"></i>
+                    <input type="text" class="form-control form-control-sm" placeholder="Filter functions..." data-bind="textInput: search">
+                    <button class="btn btn-sm dr-tables-search-clear" title="Clear filter" data-bind="click: function() { search(''); }, visible: search"><span class="fa fa-times"></span></button>
+                </div>
+                <div class="dr-tables-toolbar-actions">
+                    <button class="btn btn-sm btn-light border" title="Rebuild the library from the saved functions" data-bind="click: buildCustomFunctions"><span class="fa fa-refresh"></span> Rebuild Functions Library</button>
+                    <button class="btn btn-sm btn-primary" data-bind="visible: $root.settings.functionsEnabled, click: createNewFunction"><span class="fa fa-plus"></span> Add Custom Function</button>
+                </div>
+            </div>
+            <div class="row g-3 dr-tables-layout">
+                <div class="col-12 col-md-4 col-lg-3">
+                    <div class="dr-tables-list">
+                        <div class="dr-tables-list-head">
+                            <span class="fw-semibold" data-bind="text: functions().length"></span> <span data-bind="text: functions().length === 1 ? 'custom function' : 'custom functions'"></span>
                         </div>
+                        <div class="dr-tables-list-body" data-bind="foreach: paged">
+                            <div class="dr-table-item" data-bind="css: { active: $parent.selectedFunction() && $parent.selectedFunction().id() === id() }, click: $parent.selectFunction">
+                                <i class="fa fa-cogs dr-table-icon"></i>
+                                <div class="dr-table-name">
+                                    <span class="table-name-label" data-bind="text: name, attr: { title: description() || name() }"></span>
+                                </div>
+                                <div class="dr-table-item-actions">
+                                    <button class="btn btn-sm" title="Delete this Custom Function" data-bind="click: $parent.deleteFunction, clickBubble: false"><i class="fa fa-trash"></i></button>
+                                </div>
+                                <i class="fa fa-chevron-right dr-table-chevron"></i>
+                            </div>
+                        </div>
+                        <!-- ko template: { name: 'setup-list-pager', data: pager } --><!-- /ko -->
                     </div>
-                    <div class="col-md-9" data-bind="with: selectedFunction">
-                        <div style="padding-left: 10px;">
-                            <div class="card">
-                                <div class="card-header">
-                                    <b>Setup Function</b>
+                </div>
+                <div class="col-12 col-md-8 col-lg-9">
+                    <!-- ko if: !selectedFunction() -->
+                    <!-- ko template: { name: 'setup-list-hint', data: functions().length === 0 ? 'No Custom Functions added yet' : filtered().length === 0 ? 'No Custom Functions match the filter' : 'Select a Custom Function' } --><!-- /ko -->
+                    <!-- /ko -->
+                    <div class="dr-table-detail" data-bind="visible: selectedFunction, with: selectedFunction">
+                        <div class="dr-table-detail-head">
+                            <div class="dr-table-detail-title">
+                                <i class="fa fa-cogs dr-table-icon"></i>
+                                <div class="min-w-0">
+                                    <h5 class="mb-0 text-truncate" data-bind="text: name() || 'New Custom Function'"></h5>
+                                    <div class="small text-muted">Custom Function &middot; <span data-bind="text: $parent.typeText($data)"></span></div>
                                 </div>
-                                <div class="card-body">
-                                    <div class="mb-3" data-bind="validationElement: functionName">
-                                        <label for="functionName" class="form-label">Function Name</label>
-                                        <input id="functionName" class="form-control" required data-bind="value: name, valueUpdate: 'input'" />
-                                        <div class="invalid-feedback">Function Name is required.</div>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="functionType" class="form-label">Function Type</label>
-                                        <select id="functionType" class="form-control" data-bind="value: functionType, event: { change: $parent.updateCodeEditorMode }">
-                                            <option value="csharp">C#</option>
-                                            <!--<option value="javascript">JavaScript</option>
-                                            <option value="sql">SQL</option>-->
-                                        </select>
-                                    </div>
-                                    <div class="mb-3">
-                                        <label for="functionDescription" class="form-label">Description</label>
-                                        <textarea id="functionDescription" class="form-control" data-bind="value: description, valueUpdate: 'input'" placeholder="Add any helpful description here for the user..."></textarea>
-                                    </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <button class="btn btn-sm btn-light border" data-bind="click: $parent.cancelEdit, visible: id() === 0 || $parent.isDirty()">Cancel</button>
+                                <button class="btn btn-sm btn-light border" title="Test this Custom Function with sample values" data-bind="click: $parent.openTest"><i class="fa fa-play"></i> Test</button>
+                                <button class="btn btn-sm btn-primary" data-bind="click: $parent.saveFunction, attr: { title: $parent.isDirty() ? 'You have unsaved changes' : 'Save this Custom Function' }">
+                                    <i class="fa" data-bind="css: $parent.isDirty() ? 'fa-exclamation-triangle text-warning' : 'fa-floppy-o'"></i> Save Changes
+                                </button>
+                                <div class="dropdown" data-bind="visible: id() > 0">
+                                    <button class="btn btn-sm btn-light border" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="More options"><i class="fa fa-ellipsis-h"></i></button>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        <li><a class="dropdown-item text-danger" href="#" data-bind="click: $parent.deleteFunction"><i class="fa fa-trash fa-fw"></i> Delete Custom Function</a></li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
 
-                                    <div>
-                                        <b>Arguments</b>
-                                        <table class="table table-bordered">
-                                            <thead>
-                                                <tr>
-                                                    <th></th>
-                                                    <th>Name</th>
-                                                    <th>Description</th>
-                                                    <!--<th>Data Type</th>-->
-                                                    <th>Optional</th>
-                                                    <th></th>
-                                                </tr>
-                                            </thead>
-                                            <tbody data-bind="foreach: parameters, tableSortable: { data: parameters, placeholder: 'sortable-placeholder' }" />
-                                            <tr>
-                                                <td> <span class="fa fa-ellipsis-v" aria-hidden="true" title="Drag to reorder"></span></td>
-                                                <td>
-                                                    <input class="form-control" data-bind="value: parameterName, valueUpdate: 'input'" />
-                                                    <span class="text-danger" data-bind="visible: name.hasError, text: name.validationMessage"></span>
-                                                </td>
-                                                <td><input class="form-control" data-bind="value: description, valueUpdate: 'input'" placeholder="Friendly description for user..." /></td>
-                                                <!--<td>
-                                                    <select class="form-select" data-bind="value: datatype">
-                                                        <option>object</option>
-                                                        <option>string</option>
-                                                        <option>int</option>
-                                                        <option>float</option>
-                                                        <option>bool</option>
-                                                    </select>
-                                                </td>-->
-                                                <td> <input type="checkbox" data-bind="checked: required, checkedValue: false, uncheckedValue: true" /></td>
-                                                <td><button class="btn btn-sm btn-danger" data-bind="click: $parent.removeParameter">Remove</button></td>
-                                            </tr>
-                                            </tbody>
-                                        </table>
-                                        <button class="btn btn-sm btn-primary" data-bind="click: addParameter">Add Argument</button>
-                                    </div>
-                                    <br />
-                                    <div class="mb-3">
-                                        <label for="codeEditor" class="form-label">Write the <b>Code</b> for the function below:</label>
-                                        <div style="border: 1px solid">
-                                            <textarea id="codeEditor" class="code-editor form-control" data-bind="value: code"></textarea>
-                                        </div>
-                                    </div>
-                                    <button class="btn btn-primary" data-bind="click: $parent.saveFunction">Save</button>
-                                    <button class="btn btn-secondary" data-bind="click: $parent.cancelEdit">Cancel</button>
-                                </div>
+                        <div class="dr-table-props dr-function-props">
+                            <div class="dr-table-prop" data-bind="css: { 'dr-prop-invalid': $parent.nameMissing }">
+                                <div class="dr-table-prop-label">Function Name</div>
+                                <span id="function-name" data-bind="editable: name, editableOptions: { bindTextInput: true, showbuttons: false, unsavedclass: null, onblur: 'submit', emptytext: 'Enter a name', placeholder: 'e.g. fullName' }"></span>
+                                <div class="small text-danger mt-1" data-bind="visible: $parent.nameMissing">Function Name is required.</div>
+                            </div>
+                            <div class="dr-table-prop">
+                                <div class="dr-table-prop-label">Description</div>
+                                <span id="function-description" data-bind="editable: description, editableOptions: { bindTextInput: true, showbuttons: false, unsavedclass: null, onblur: 'submit', emptytext: 'Add a description', placeholder: 'Shown when picking the function' }"></span>
+                            </div>
+                        </div>
+
+                        <div class="dr-table-cols-head">
+                            <div class="fw-semibold">Arguments <span class="badge rounded-pill text-bg-light border ms-1" data-bind="text: parameters().length"></span></div>
+                            <button class="btn btn-sm btn-light border" data-bind="click: addParameter"><i class="fa fa-plus"></i> Add Argument</button>
+                        </div>
+                        <div class="text-muted small px-4 py-3" data-bind="visible: parameters().length === 0">This function has no arguments.</div>
+                        <div class="dr-table-section table-responsive" data-bind="visible: parameters().length > 0">
+                            <table class="table table-sm align-middle mb-0">
+                                <thead>
+                                    <tr class="small text-muted">
+                                        <th style="width: 28px;"></th>
+                                        <th style="width: 32%;">Name</th>
+                                        <th>Description</th>
+                                        <th class="text-center" style="width: 80px;">Optional</th>
+                                        <th style="width: 44px;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody data-bind="foreach: parameters, tableSortable: { data: parameters, placeholder: 'sortable-placeholder', handle: '.dr-arg-handle', afterMove: $parent.parameterMoved }">
+                                    <tr>
+                                        <td class="dr-arg-handle" style="cursor: move;" title="Drag to reorder"><span class="fa fa-ellipsis-v text-muted" aria-hidden="true"></span></td>
+                                        <td>
+                                            <input class="form-control form-control-sm" aria-label="Argument name" data-bind="textInput: parameterName, css: { 'is-invalid': !isValid() }" />
+                                            <div class="invalid-feedback" data-bind="text: errorMessage"></div>
+                                        </td>
+                                        <td><input class="form-control form-control-sm" aria-label="Argument description" data-bind="textInput: description" placeholder="Friendly description for the user" /></td>
+                                        <td class="text-center"><input type="checkbox" class="form-check-input" aria-label="Optional" data-bind="checked: required, checkedValue: false, uncheckedValue: true" /></td>
+                                        <td><button class="btn btn-sm text-muted" title="Remove this argument" data-bind="click: $parent.removeParameter"><i class="fa fa-trash"></i></button></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="dr-table-cols-head">
+                            <label class="fw-semibold" for="function-code-editor">Code</label>
+                            <span class="small text-muted">Use the argument names above and <code>return</code> the result</span>
+                        </div>
+                        <div class="dr-table-section">
+                            <div class="border rounded overflow-hidden">
+                                <textarea id="function-code-editor" class="form-control dr-sql" rows="12" spellcheck="false" data-bind="functionCode: code"></textarea>
                             </div>
                         </div>
                     </div>
@@ -2355,6 +2372,55 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade dr-side-modal" id="function-test-modal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content" data-bind="with: Functions.test">
+            <div class="modal-header">
+                <h4 class="modal-title">Test <span data-bind="text: name"></span></h4>
+                <button type="button" class="btn-close pull-right" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form class="modal-body" data-bind="submit: $root.Functions.runTest">
+                <p class="text-muted small">Runs the code in the editor, including unsaved changes. Leave a value blank to use the default.</p>
+                <!-- ko foreach: parameters -->
+                <div class="mb-3">
+                    <label class="form-label mb-1" data-bind="text: name, attr: { for: 'function-test-' + $index() }"></label>
+                    <input class="form-control form-control-sm" autocomplete="off" data-bind="textInput: value, attr: { id: 'function-test-' + $index(), placeholder: description || 'Enter a value' }" />
+                </div>
+                <!-- /ko -->
+                <div class="text-muted small mb-3" data-bind="visible: parameters.length === 0">This function has no arguments.</div>
+                <button type="submit" class="btn btn-sm btn-primary align-self-start"><i class="fa fa-play"></i> Run Test</button>
+                <!-- ko with: result -->
+                <div class="mt-3">
+                    <div class="alert alert-danger mb-0" style="white-space: pre-wrap;" data-bind="visible: error, text: error"></div>
+                    <div data-bind="visible: !error">
+                        <div class="fw-semibold mb-1">Result <span class="dr-tag dr-tag-type" data-bind="visible: type, text: type"></span></div>
+                        <div class="border rounded p-2 dr-sql" style="white-space: pre-wrap; overflow-wrap: anywhere;" data-bind="text: value"></div>
+                    </div>
+                </div>
+                <!-- /ko -->
+            </form>
+        </div>
+    </div>
+</div>
+
+<script type="text/html" id="setup-list-pager">
+    <div class="dr-tables-list-foot">
+        <div class="dr-mini-pager" data-bind="visible: pages() > 1">
+            <button type="button" class="btn btn-sm" title="Previous page" data-bind="click: previous, disable: isFirstPage()"><i class="fa fa-angle-left"></i></button>
+            <span class="small"><span data-bind="text: currentPage"></span> / <span data-bind="text: pages"></span></span>
+            <button type="button" class="btn btn-sm" title="Next page" data-bind="click: next, disable: isLastPage()"><i class="fa fa-angle-right"></i></button>
+        </div>
+        <span class="small text-muted" data-bind="text: totalRecords() + ' total'"></span>
+        <select class="form-select form-select-sm dr-mini-pager-size" title="Items per page" data-bind="options: pageSizeOptions, value: pageSize, optionsText: function (n) { return n + ' / page'; }"></select>
+    </div>
+</script>
+<script type="text/html" id="setup-list-hint">
+    <div class="d-flex align-items-start pt-5">
+        <svg style="width:40px;flex-shrink:0;transform:rotate(-45deg) translateY(6px);transform-origin:center center;" fill="#000000" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" class="icon flat-line"><g stroke-width="0"></g><g stroke-linecap="round" stroke-linejoin="round" stroke="#CCCCCC" stroke-width="0.048"></g><g><path d="M18,21A13.17,13.17,0,0,1,9,8.51V3" style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;"></path><polyline points="12 6 9 3 6 6" style="fill:none;stroke:#000000;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;"></polyline></g></svg>
+        <div class="mt-3 fw-bold ps-1" data-bind="text: $data"></div>
+    </div>
+</script>
 
 <script type="text/html" id="join-col-filter">
     <div class="dropdown dr-colfilter" data-bind="with: f">

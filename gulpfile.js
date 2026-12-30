@@ -148,6 +148,24 @@ gulp.task("scripts", function (done) {
 		);
 	});
 
+	tasks.push(function (cb) {
+		pump(
+			gulp.src(["lib/codemirror.js", "mode/clike/clike.js", "addon/edit/closebrackets.js", "addon/edit/matchbrackets.js", "addon/hint/show-hint.js"].map(f => `node_modules/codemirror/${f}`)),
+			uglify({ output: { comments: /MIT license|copyright/i } }),
+			concat("codemirror.min.js"),
+			gulp.dest("wwwroot/lib/codemirror/"),
+			cb
+		);
+	});
+	tasks.push(function (cb) {
+		pump(
+			gulp.src(["lib/codemirror.css", "addon/hint/show-hint.css"].map(f => `node_modules/codemirror/${f}`)),
+			concat("codemirror.min.css"),
+			gulp.dest("wwwroot/lib/codemirror/"),
+			cb
+		);
+	});
+
 	// move dotnet report files
 	tasks.push(function (cb) { pump(gulp.src("Scripts/dotnetreport.js"), gulp.dest("wwwroot/js/"), cb); });
 	tasks.push(function (cb) { pump(gulp.src("Scripts/dotnetreport-helper.js"), gulp.dest("wwwroot/js/"), cb); });
