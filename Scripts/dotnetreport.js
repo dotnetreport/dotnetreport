@@ -11118,7 +11118,7 @@ var reportViewModel = function (options) {
 				pivotColumn: pivotData.pivotColumn,
 				pivotFunction: pivotData.pivotFunction,
 				reportData: pivotData.pivotColumn ? JSON.stringify(self.BuildReportData()) : '',
-				SubTotalMode: false,
+				subtotalMode: false,
 				includeColumnTotal: false,
 				useAltPivot: self.appSettings.useAltPivot,
 				adminMode: self.adminMode()
@@ -15752,7 +15752,7 @@ var dashboardViewModel = function (options) {
 			self.appSettings.useAltPdf = x.useAltPdf;
 			self.appSettings.exportRowLimit = parseInt(x.exportRowLimit) || 0;
 			self.appSettings.exportRowLimitMode = x.exportRowLimitMode === 'block' ? 'block' : 'warn';
-			self.appSettings.useAltPivot = x.useAltPivot;
+			self.appSettings.useAltPivot = x.useAltPivot === true;
 			self.appSettings.dontXmlExport = x.dontXmlExport;
 			self.appSettings.dontWordExport = x.dontWordExport;
 			self.appSettings.usePromptBuilder = x.usePromptBuilder;
