@@ -5208,6 +5208,7 @@ var reportViewModel = function (options) {
 	self.startOverReport = function () {
 		bootbox.confirm("Are you sure you want to start over? This will clear all fields, filters, and settings.", function (result) {
 			if (result) {
+				self.panels.openPanel('');
 				self.clearReport();
 				self.ReportResult().ReportData(null);
 				self.ReportResult().HasError(false);
@@ -5230,6 +5231,7 @@ var reportViewModel = function (options) {
 	};
 
 	self.createNewReport = function () {
+		self.panels.openPanel('');
 		self.clearReport();
 		self.resetQuery(false);
 		self.reportRan(false);
@@ -5239,6 +5241,7 @@ var reportViewModel = function (options) {
 	};
 
 	self.createNewReportAi = function () {
+		self.panels.openPanel('');
 		self.clearReport();
 		self.activeDesign(true);
 		self.ReportMode("design");
@@ -5248,6 +5251,7 @@ var reportViewModel = function (options) {
 	}
 
 	self.editReportAi = function () {
+		self.panels.openPanel('');
 		self.activeDesign(true);
 		self.clearAiChat(true);
 	}
@@ -9110,6 +9114,7 @@ var reportViewModel = function (options) {
 
 	// Edit from the run view: the designer saves the report's filters, so show those, not the user's
 	self.editLoadedReport = function () {
+		self.panels.openPanel('');
 		if (!self.userIdForFilter || (self.usingUserFilters() === false && !self.usingUserLayout()) || !self.ReportID()) {
 			self.SaveReport(true);
 			return true;
@@ -14183,6 +14188,7 @@ var reportViewModel = function (options) {
 				e.showAdminOnly = ko.observable(e.showAdminOnly || false);
 				e.isFavorite = ko.observable(e.isFavorite);
 				e.openReport = function () {
+					self.panels.openPanel('');
 					// Opening a report from the list is a fresh start, so drop any linked navigation state.
 					self._linkedRunOverride = null;
 					self.linkedReportStack([]);
@@ -16733,6 +16739,7 @@ var dashboardViewModel = function (options) {
 
 		// the designer edits the report's filters; put the user's back on close
 		report.loadForEdit = function () {
+			report.panels.openPanel('');
 			var editReportFilters = report.userIdForFilter && report.usingUserFilters() !== false && report.ReportID();
 			if (!editReportFilters) return report.ensureReportData();
 			var $designer = $('#modal-reportbuilder');

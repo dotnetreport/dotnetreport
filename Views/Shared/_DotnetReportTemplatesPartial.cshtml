@@ -3415,8 +3415,8 @@
                                     <i class="hint-tip fa fa-info-circle text-info ms-1" data-bind="visible: showHints()" data-bs-toggle="tooltip" title="<b>1. Pick a Table</b> from the dropdown &mdash; this is your data source.<br><b>2. Check fields</b> to add them to your report.<br><b>3. Join Tables:</b> If you need data from multiple tables, select additional tables and they&rsquo;ll be auto-joined if relationships exist.<br><b>Dynamic vs Stored Proc:</b> Dynamic builds SQL from your selections; Stored Proc calls a predefined database procedure."></i>
                                     <i class="fa fa-chevron-down float-end panel-chevron" data-bind="css: {'fa-chevron-right': panels.isCollapsed('lp-dataPanel')}"></i>
                                 </div>
-                                <div class="card-body p-2" data-bind="visible: !panels.isCollapsed('lp-dataPanel')">
-                                    <div data-bind="template: 'designer-choose-data'"></div>
+                                <div class="card-body p-2 dr-lp-data-body" data-bind="visible: !panels.isCollapsed('lp-dataPanel')">
+                                    <div class="dr-choose-data-body" data-bind="template: 'designer-choose-data'"></div>
                                 </div>
                             </div>
 
@@ -3484,7 +3484,7 @@
                                     <i class="hint-tip fa fa-info-circle text-info ms-1" data-bind="visible: showHints()" data-bs-toggle="tooltip" title="<b>Sort Order:</b> Drag fields to set priority. First sort is primary, second is tie-breaker, etc.<br><b>Ascending:</b> A&rarr;Z, 1&rarr;9, oldest&rarr;newest<br><b>Descending:</b> Z&rarr;A, 9&rarr;1, newest&rarr;oldest<br><br><b>For Charts:</b> Sort controls x-axis order (e.g., sort by date for chronological, by value for ranked bars).<br><b>Top N:</b> Combine sort descending + page size to show &ldquo;Top 10&rdquo; results."></i>
                                     <i class="fa fa-chevron-down float-end panel-chevron" data-bind="css: {'fa-chevron-right': panels.isCollapsed('lp-sortPanel')}"></i>
                                 </div>
-                                <div class="card-body p-2 designer-auto-update" data-bind="visible: !panels.isCollapsed('lp-sortPanel')">
+                                <div class="card-body p-2 designer-auto-update dr-lp-sort-body" data-bind="visible: !panels.isCollapsed('lp-sortPanel')">
                                     <div data-bind="template: 'designer-sort'"></div>
                                 </div>
                             </div>
