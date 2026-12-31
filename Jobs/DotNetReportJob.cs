@@ -75,7 +75,12 @@ namespace ReportBuilder.Web.Jobs
     }
     public class JobScheduler
     {
-        public static string WebAppRootUrl = "";
+        private static string _webAppRootUrl;
+        public static string WebAppRootUrl
+        {
+            get { return (string.IsNullOrEmpty(_webAppRootUrl) ? DotNetReportHelper.WebAppRootUrl : _webAppRootUrl).TrimEnd('/'); }
+            set { _webAppRootUrl = value; }
+        }
         public static async void Start()
         {
             var schedulerFactory = new StdSchedulerFactory();
@@ -406,6 +411,7 @@ namespace ReportBuilder.Web.Jobs
                                             foreach (var r in reportsToRun)
                                             {
                                                 if (IsMatrix(r)) { files.Add(await MatrixFile(r)); continue; }
+                                                imageData = "";
                                                 pivotInfo = PreparePivotData(r.Columns);
                                                 if (HasChart(r))
                                                 {
@@ -432,6 +438,7 @@ namespace ReportBuilder.Web.Jobs
                                             }
 
                                             fileData = DotNetReportHelper.GetCombineWordFile(files);
+                                            fileExt = ".docx";
                                         }
                                         else
                                         {
@@ -477,6 +484,7 @@ namespace ReportBuilder.Web.Jobs
                                             foreach (var r in reportsToRun)
                                             {
                                                 if (IsMatrix(r)) { files.Add(await MatrixFile(r)); continue; }
+                                                imageData = "";
                                                 pivotInfo = PreparePivotData(r.Columns);
                                                 if (HasChart(r))
                                                 {
@@ -538,7 +546,7 @@ namespace ReportBuilder.Web.Jobs
 
                                         if (schedule.Format == "Link")
                                         {
-                                            mail.Body = $"Please click on the link below to Run your Report:<br><br><a href=\"{JobScheduler.WebAppRootUrl}/DotnetReport/Report?linkedreport=true&noparent=true&reportId={reportToRun.ReportId}\">{report.Description}</a>";
+                                            mail.Body = $"Please click on the link below to Run your Report:<br><br><a href=\"{JobScheduler.WebAppRootUrl}/DotnetReport/Report?linkedreport=true&noparent=true&reportId={reportToRun.ReportId}\">{(string.IsNullOrWhiteSpace(report.Description) ? report.Name : report.Description)}</a>";
                                         }
                                         else if (fileData != null)
                                         {

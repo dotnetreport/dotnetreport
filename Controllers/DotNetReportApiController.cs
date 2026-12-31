@@ -791,6 +791,8 @@ namespace ReportBuilder.Web.Controllers
                 List<string> sqlFields = new List<string>();
                 for (int i = 0; i < allSqls.Length; i++)
                 {
+                    var stableSort = "";
+                    var fallbackSort = " ";
                     sql = DotNetReportHelper.Decrypt(HttpUtility.HtmlDecode(allSqls[i]));
                     if (sql.StartsWith("{\"sql\""))
                     {
@@ -856,7 +858,13 @@ namespace ReportBuilder.Web.Controllers
 
                         if (!sql.Contains("ORDER BY"))
                         {
-                            if (DotNetReportHelper.dbtype == "MS SQL")
+                            if (string.IsNullOrEmpty(pivotColumn) && sqlFields.Any())
+                            {
+                                stableSort = $" ORDER BY {string.Join(", ", Enumerable.Range(1, sqlFields.Count))} ";
+                                fallbackSort = hasDistinct ? " ORDER BY 1 " : DotNetReportHelper.dbtype == "MS SQL" ? " ORDER BY (SELECT NULL) " : " ";
+                                sql += stableSort;
+                            }
+                            else if (DotNetReportHelper.dbtype == "MS SQL")
                                 sql += $" ORDER BY {(hasDistinct ? "1" : "NEWID()")} ";
                             else if (DotNetReportHelper.dbtype == "PostgreSQL")
                                 sql += $" ORDER BY {(hasDistinct ? "1" : "RANDOM()")} ";
@@ -904,14 +912,22 @@ namespace ReportBuilder.Web.Controllers
                         totalRecords = databaseConnection.GetTotalRecords(connectionString, sqlCount, sql, qry.parameters);
                     }
 
-                    dtPagedRun = databaseConnection.ExecuteQuery(connectionString, sql, qry.parameters);
+                    try
+                    {
+                        dtPagedRun = databaseConnection.ExecuteQuery(connectionString, sql, qry.parameters);
+                    }
+                    catch (Exception ex) when (stableSort != "" && Regex.IsMatch(ex.Message, "sorted|comparable|comparison|ordering|ORDER BY|inconsistent datatypes", RegexOptions.IgnoreCase))
+                    {
+                        sql = sql.Replace(stableSort, fallbackSort);
+                        dtPagedRun = databaseConnection.ExecuteQuery(connectionString, sql, qry.parameters);
+                    }
                     dtPagedRun = await DotNetReportHelper.ExecuteCustomFunction(dtPagedRun, sql);
 
                     if (sql.StartsWith("EXEC") || sql.StartsWith("CALL"))
                     {
                         totalRecords = dtPagedRun.Rows.Count;
-                        if (dtPagedRun.Rows.Count > 0)
-                            dtPagedRun = dtPagedRun.AsEnumerable().Skip((pageNumber - 1) * pageSize).Take(pageSize).CopyToDataTable();
+                        var procPage = dtPagedRun.AsEnumerable().Skip((pageNumber - 1) * pageSize).Take(pageSize).ToList();
+                        dtPagedRun = procPage.Any() ? procPage.CopyToDataTable() : dtPagedRun.Clone();
                     }
                     if (!sqlFields.Any())
                     {
@@ -1041,17 +1057,14 @@ namespace ReportBuilder.Web.Controllers
 
                 if (string.IsNullOrEmpty(pivotColumn)) sql = DotNetReportHelper.Decrypt(HttpUtility.HtmlDecode(allSqls[0]));
 
-                if (dtPaged.Rows.Count > pageSize)
-                {
-                    dtPaged = dtPaged.AsEnumerable().Skip((pageNumber - 1) * pageSize).Take(pageSize).CopyToDataTable();
-                }
                 if (hasTop && string.IsNullOrEmpty(pivotColumn))
                 {
-                    var match = Regex.Match(sql, @"TOP\s+(\d+)", RegexOptions.IgnoreCase);
-                    if (match.Success)
-                    {
-                        totalRecords = int.Parse(match.Groups[1].Value);
-                    }
+                    totalRecords = dtPaged.Rows.Count;
+                }
+                if (dtPaged.Rows.Count > pageSize)
+                {
+                    var pageRows = dtPaged.AsEnumerable().Skip((pageNumber - 1) * pageSize).Take(pageSize).ToList();
+                    dtPaged = pageRows.Any() ? pageRows.CopyToDataTable() : dtPaged.Clone();
                 }
                 var model = new DotNetReportResultModel
                 {
@@ -1064,7 +1077,7 @@ namespace ReportBuilder.Web.Controllers
                         CurrentPage = pageNumber,
                         PageSize = pageSize,
                         TotalRecords = totalRecords,
-                        TotalPages = (int)(totalRecords == pageSize ? (totalRecords / pageSize) : (totalRecords / pageSize) + 1)
+                        TotalPages = Math.Max(1, (totalRecords + pageSize - 1) / Math.Max(1, pageSize))
                     }
                 };
 
@@ -2256,7 +2269,7 @@ namespace ReportBuilder.Web.Controllers
             var columns = string.IsNullOrEmpty(columnDetails) ? new List<ReportHeaderColumn>() : Newtonsoft.Json.JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(columnDetails));
             var onlyAndGroupInDetailColumns = string.IsNullOrEmpty(onlyAndGroupInColumnDetail) ? new List<ReportHeaderColumn>() : Newtonsoft.Json.JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(onlyAndGroupInColumnDetail));
             Func<int, int, bool, Task<string>> linkedReportResolver = hasSubreports ? (reportId, filterId, filterValue) => ResolveLinkedReportTemplate(reportId, filterId, adminMode) : null;
-            var excel = await DotNetReportHelper.GetExcelFile(reportSql, connectKey, HttpUtility.UrlDecode(reportName), chartData, allExpanded, hasSubreports, HttpUtility.UrlDecode(expandSqls), columns, includeSubtotal, pivot, pivotColumn, pivotFunction, onlyAndGroupInDetailColumns, isSubReport, subTotalPerGroup, totalRowFormat, HttpUtility.UrlDecode(filterDetailsText), linkedReportResolver, outerGroupLayout: outerGroupLayout, outerGroupPageBreak: outerGroupPageBreak,
+            var excel = await DotNetReportHelper.GetExcelFile(reportSql, connectKey, HttpUtility.UrlDecode(reportName), chartData, allExpanded, hasSubreports, expandSqls, columns, includeSubtotal, pivot, pivotColumn, pivotFunction, onlyAndGroupInDetailColumns, isSubReport, subTotalPerGroup, totalRowFormat, HttpUtility.UrlDecode(filterDetailsText), linkedReportResolver, outerGroupLayout: outerGroupLayout, outerGroupPageBreak: outerGroupPageBreak,
                 bandStyles: string.IsNullOrEmpty(outerGroupBandStyles) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<List<NestedBandStyle>>(outerGroupBandStyles),
                 headerStyle: string.IsNullOrEmpty(headerStyle) ? null : Newtonsoft.Json.JsonConvert.DeserializeObject<NestedBandStyle>(headerStyle),
                 hideReportName: hideReportName);
@@ -2408,7 +2421,7 @@ namespace ReportBuilder.Web.Controllers
             chartData = chartData?.Replace(" ", " +");
             DotNetReportHelper.defaultDateFormat = string.IsNullOrEmpty(defaultDateFormat) ? "United States" : defaultDateFormat;
             var columns = columnDetails == null ? new List<ReportHeaderColumn>() : JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(columnDetails));
-            var word = await DotNetReportHelper.GetWordFile(reportSql, connectKey, HttpUtility.UrlDecode(reportName), chartData, allExpanded, HttpUtility.UrlDecode(expandSqls), columns, includeSubtotal, pivot, pivotColumn, pivotFunction, pageSize, pageOrientation, HttpUtility.UrlDecode(filterDetailsText),
+            var word = await DotNetReportHelper.GetWordFile(reportSql, connectKey, HttpUtility.UrlDecode(reportName), chartData, allExpanded, expandSqls, columns, includeSubtotal, pivot, pivotColumn, pivotFunction, pageSize, pageOrientation, HttpUtility.UrlDecode(filterDetailsText),
                 headerHtml: headerHtml != null ? HttpUtility.UrlDecode(headerHtml) : null,
                 footerHtml: footerHtml != null ? HttpUtility.UrlDecode(footerHtml) : null,
                 headerEveryPage: headerEveryPage,
@@ -2582,7 +2595,7 @@ namespace ReportBuilder.Web.Controllers
                 await ValidateAccess(report.userId, report.reportSql);
                 var columns = report.columnDetails == null ? new List<ReportHeaderColumn>() : JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(report.columnDetails));
                 var onlyAndGroupInDetailColumns = string.IsNullOrEmpty(report.onlyAndGroupInColumnDetail) ? new List<ReportHeaderColumn>() : JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(report.onlyAndGroupInColumnDetail));
-                var excelreport = await DotNetReportHelper.GetExcelFile(report.reportSql, report.connectKey, HttpUtility.UrlDecode(report.reportName), report.chartData, report.expandAll,report.hasSubreports, HttpUtility.UrlDecode(report.expandSqls), columns, report.includeSubTotal, report.pivot, report.pivotColumn, report.pivotFunction, onlyAndGroupInDetailColumns);
+                var excelreport = await DotNetReportHelper.GetExcelFile(report.reportSql, report.connectKey, HttpUtility.UrlDecode(report.reportName), report.chartData, report.expandAll,report.hasSubreports, report.expandSqls, columns, report.includeSubTotal, report.pivot, report.pivotColumn, report.pivotFunction, onlyAndGroupInDetailColumns);
                 excelbyteList.Add(excelreport);
             }
             // Combine all Excel files into one workbook
@@ -2608,7 +2621,7 @@ namespace ReportBuilder.Web.Controllers
                 report.chartData = HttpUtility.UrlDecode(report.chartData)?.Replace(" ", " +");
                 await ValidateAccess(report.userId, report.reportSql);
                 var columns = report.columnDetails == null ? new List<ReportHeaderColumn>() : JsonConvert.DeserializeObject<List<ReportHeaderColumn>>(HttpUtility.UrlDecode(report.columnDetails));
-                var wordreport = await DotNetReportHelper.GetWordFile(report.reportSql, report.connectKey, HttpUtility.UrlDecode(report.reportName), report.chartData, report.expandAll, HttpUtility.UrlDecode(report.expandSqls), columns, report.includeSubTotal, report.pivot, report.pivotColumn, report.pivotFunction,report.pageSize,report.pageOrientation);
+                var wordreport = await DotNetReportHelper.GetWordFile(report.reportSql, report.connectKey, HttpUtility.UrlDecode(report.reportName), report.chartData, report.expandAll, report.expandSqls, columns, report.includeSubTotal, report.pivot, report.pivotColumn, report.pivotFunction,report.pageSize,report.pageOrientation);
                 wordbyteList.Add(wordreport);
             }
             var combinedWord = DotNetReportHelper.GetCombineWordFile(wordbyteList);

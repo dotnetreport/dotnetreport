@@ -3791,7 +3791,7 @@ namespace ReportBuilder.Web.Models
 
                 if (allExpanded && dt.Rows.Count > 0)
                 {
-                    if (onlyAndGroupInDetailColumns.Any())
+                    if (onlyAndGroupInDetailColumns != null && onlyAndGroupInDetailColumns.Any())
                     {
                         columns.AddRange(onlyAndGroupInDetailColumns);
                         var columnOrderList = GetGroupFunctionList(expandSqls);
@@ -5642,7 +5642,7 @@ namespace ReportBuilder.Web.Models
                                 var formatColumn = GetColumnFormatting(column, columns, ref value);
                                 if (includeSubtotal)
                                 {
-                                    if (formatColumn.isNumeric && !(formatColumn?.dontSubTotal ?? false))
+                                    if (row[column.ColumnName] != DBNull.Value && formatColumn.isNumeric && !(formatColumn?.dontSubTotal ?? false))
                                     {
                                         subTotals[i] += Convert.ToDecimal(row[column.ColumnName]);
                                     }
