@@ -3348,6 +3348,10 @@ body:has(.modal.dr-side-modal.show) > .modal-backdrop {
         min-width: min(900px, 100%);
     }
 
+    .dr-side-panel:focus {
+        outline: none;
+    }
+
     .dr-side-panel.open {
         transform: none;
         visibility: visible;

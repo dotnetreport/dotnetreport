@@ -218,8 +218,8 @@ function downloadJson(content, fileName, contentType) {
    // knockout binding extenders
 ko.bindingHandlers.drSidePanel = {
     init: function (element, valueAccessor) {
-        if ($(element).closest('.modal').length) return;
         var opts = valueAccessor();
+        if (!opts.inModal && $(element).closest('.modal').length) return;
         var open = ko.isObservable(opts) ? opts : opts.open;
         var anchor = document.createElement('span');
         anchor.style.display = 'none';
@@ -243,8 +243,20 @@ ko.bindingHandlers.drSidePanel = {
             pane.classList.add('active', 'show');
         }, true);
         var onKey = function (e) {
+            if (opts.keepOpen) return;
             if (e.key === 'Escape' && !document.querySelector('.modal.show')) close();
         };
+        var host = null;
+        var onHostKey = function (e) {
+            if (e.key !== 'Escape' || element.contains(e.target)) return;
+            e.stopPropagation();
+            if (!opts.keepOpen) close();
+        };
+        if (opts.inModal) element.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape' || !element.classList.contains('open')) return;
+            e.stopPropagation();
+            if (!opts.keepOpen) close();
+        });
         var unlock = function () {
             if (document.querySelector('.dr-side-panel.open')) return;
             document.documentElement.classList.remove('dr-side-lock');
@@ -255,10 +267,11 @@ ko.bindingHandlers.drSidePanel = {
             if (!backdrop) {
                 backdrop = document.createElement('div');
                 backdrop.className = 'dr-side-backdrop' + (opts.light ? ' dr-side-light' : '');
-                backdrop.addEventListener('click', close);
+                if (!opts.keepOpen) backdrop.addEventListener('click', close);
             }
-            document.body.appendChild(backdrop);
-            document.body.appendChild(element);
+            host = (opts.inModal && $(anchor).closest('.modal')[0]) || document.body;
+            host.appendChild(backdrop);
+            host.appendChild(element);
             element.classList.add('dr-side-panel');
             if (opts.wide) element.classList.add('dr-side-wide');
             document.documentElement.classList.add('dr-side-lock');
@@ -267,6 +280,11 @@ ko.bindingHandlers.drSidePanel = {
             void element.offsetWidth;
             element.classList.add('open');
             backdrop.classList.add('open');
+            if (opts.inModal) {
+                host.addEventListener('keydown', onHostKey, true);
+                element.tabIndex = -1;
+                setTimeout(function () { if (open() && !element.contains(document.activeElement)) element.focus({ preventScroll: true }); }, 50);
+            }
         };
         var restore = function () {
             element.classList.remove('dr-side-panel', 'dr-side-wide', 'open');
@@ -276,6 +294,7 @@ ko.bindingHandlers.drSidePanel = {
         };
         var hide = function () {
             document.removeEventListener('keydown', onKey);
+            if (host) host.removeEventListener('keydown', onHostKey, true);
             if (!element.classList.contains('dr-side-panel')) return;
             element.classList.remove('open');
             if (backdrop) backdrop.classList.remove('open');
@@ -289,6 +308,7 @@ ko.bindingHandlers.drSidePanel = {
             clearTimeout(timer);
             sub.dispose();
             document.removeEventListener('keydown', onKey);
+            if (host) host.removeEventListener('keydown', onHostKey, true);
             if (backdrop && backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
             if (element.parentNode && element.parentNode !== anchor.parentNode) ko.removeNode(element);
             open(false);
@@ -2386,6 +2406,7 @@ window.toastr = (function () {
         container.id = containerId;
         container.className = 'position-fixed top-0 end-0 p-3';
         container.style.zIndex = 1055;
+        container.style.pointerEvents = 'none';
         document.body.appendChild(container);
     }
 
@@ -2393,6 +2414,7 @@ window.toastr = (function () {
         const alert = document.createElement('div');
         alert.className = `alert alert-${type} alert-dismissible fade show mb-2`;
         alert.role = 'alert';
+        alert.style.pointerEvents = 'auto';
         alert.innerHTML = `
             ${message}
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>

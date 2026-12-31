@@ -1772,19 +1772,13 @@
             </label>
         </div>
         <div class="pull-right">
-            <a href="#" class="btn btn-sm" style="font-size: 11px; padding: 3px 8px;" title="Add Custom Field using Formula" data-bind="hidden: isFunctionField() || useStoredProc(), click: cancelFormulaField, css: {'btn-primary': !isFormulaField(), 'btn-danger btn-sm': isFormulaField}">
-                <!-- ko ifnot: isFormulaField() -->Custom Field<!-- /ko -->
-                <!-- ko if: isFormulaField() --><i class="fa fa-times"></i><!-- /ko -->
-            </a>
-            <a href="#" class="btn btn-sm" style="font-size: 11px; padding: 3px 8px;" title="Add Custom Field using Function" data-bind="hidden:isFormulaField() || useStoredProc() || !ko.unwrap(appSettings.useFunctions) || ReportType() !== 'List' , click: function(){designFunctionField()}, css: {'btn-primary': !isFunctionField(), 'btn-danger btn-sm': isFunctionField}">
-                <!-- ko ifnot: isFunctionField() -->Function Field<!-- /ko -->
-                <!-- ko if: isFunctionField() --><i class="fa fa-times"></i><!-- /ko -->
-            </a>
+            <a href="#" class="btn btn-sm btn-primary" style="font-size: 11px; padding: 3px 8px;" title="Add Custom Field using Formula" data-bind="hidden: useStoredProc, click: cancelFormulaField">Custom Field</a>
+            <a href="#" class="btn btn-sm btn-primary" style="font-size: 11px; padding: 3px 8px;" title="Add Custom Field using Function" data-bind="hidden: useStoredProc() || !ko.unwrap(appSettings.useFunctions) || ReportType() !== 'List', click: designFunctionField">Function Field</a>
         </div>
     </div>
     <div class="clearfix"></div>
     <div class="row">
-        <div class="col-md-12" data-bind="disable: isFormulaField, hidden: useStoredProc">
+        <div class="col-md-12" data-bind="hidden: useStoredProc">
             <div data-bind="with: textQuery.searchFields">
                 <select class="form-control" data-bind="select2: {dropdownParent: $root.activeDesign() ? $('#choose-data-design') : $('#choose-data-card'), placeholder: 'Search for a Data Field...', ajax: { url: url, dataType: 'json', data: query, processResults: processResults, headers: headers }, minimumInputLength: 2, allowClear: true }, value: selectedOption"></select>
             </div>
@@ -1818,7 +1812,7 @@
                                     <span class="text-secondary fa" data-bind="css: isEnabled() ? ($data === $parents[1].SelectedTable() ? 'fa-chevron-down' : 'fa-chevron-right') : 'fa-ban'"></span>&nbsp;
                                     <span class="fa fa-table"></span>&nbsp;<span data-bind="text: tableName" class=""></span>
                                 </div>
-                                <div class="pull-right" data-bind="visible: $data === $parents[1].SelectedTable() && !$parents[1].isFormulaField() && !$parents[1].SelectedTable().dynamicColumns">
+                                <div class="pull-right" data-bind="visible: $data === $parents[1].SelectedTable() && !$parents[1].SelectedTable().dynamicColumns">
                                     <a href="#" class="small text-muted" data-bind="click: $parents[1].MoveAllFields">Select all</a> |
                                     <a href="#" class="small text-muted" data-bind="click: $parents[1].RemoveSelectedFields">Remove all</a>
                                 </div>
@@ -1830,7 +1824,7 @@
                                 <div class="row border-bottom py-2 align-items-center w-100">
                                     <div class="checkbox">
                                         <label>
-                                            <input type="checkbox" data-bind="checkedInArray: {array: $parents[2].isFormulaField() ? $parents[2].formulaFields : $parents[2].SelectedFields, value: $data}">
+                                            <input type="checkbox" data-bind="checkedInArray: {array: $parents[2].SelectedFields, value: $data}">
                                             <span data-bind="text: fieldName"></span>
                                         </label>
                                     </div>
@@ -2688,15 +2682,7 @@
 </script>
 
 <script type="text/html" id="custom-function-designer">
-
-    <div class="row">
-        <div class="col-md-12" data-bind="visible: isFunctionField()">
-            <div class="alert alert-info">
-                You are now creating a Customized Field using Functions available.
-            </div>
-        </div>
-    </div>
-
+    <p class="text-muted small mb-3">Name your field, write its function, then click Save.</p>
     <div class="form-group row">
         <label class="col-sm-2 control-label">Field Label</label>
         <div class="col-sm-10">
@@ -2706,7 +2692,7 @@
     <div class="form-group row">
         <label class="col-sm-2 control-label">Data Format</label>
         <div class="col-sm-10">
-            <select class="form-select form-control-sm" data-bind="value: formulaDataFormat" required>
+            <select class="form-select form-select-sm" data-bind="value: formulaDataFormat" required>
                 <option>String</option>
                 <option>Integer</option>
                 <option>Decimal</option>
@@ -2723,17 +2709,12 @@
         </div>
     </div>
 
-    <div>
-        Define your Function:
-        <!-- ko if: isFunctionField -->
-        <textarea class="form-control form-control-sm" aria-label="Function" data-bind="functionExpression: functionExpressionEditor"></textarea>
-        <!-- /ko -->
-    </div>
-    <div class="form-group row" >
-        <div class="col-md-12 pull-right">
-            <hr />
-            <a href="#" class="btn btn-primary btn-sm" title="Save Custom Function Field" data-bind="click: saveFunctionField, visible: isFunctionField">Save</a>
-            <a href="#" class="btn btn-sm" title="Custom Field using Function" data-bind="click: function(){isFunctionField(!isFunctionField())}, text: isFunctionField() ? 'Cancel': 'Function', css: {'btn-primary': !isFunctionField(), 'btn-danger': isFunctionField}"></a>
+    <div class="form-group row">
+        <label class="col-sm-2 control-label">Function</label>
+        <div class="col-sm-10">
+            <!-- ko if: isFunctionField -->
+            <textarea class="form-control form-control-sm" aria-label="Function" data-bind="functionExpression: functionExpressionEditor"></textarea>
+            <!-- /ko -->
         </div>
     </div>
 </script>
@@ -2945,11 +2926,6 @@
         </div>
 
         </div>
-        <div class="col-md-12">
-            <hr />
-            <a href="#" class="btn btn-primary btn-sm" title="Save Custom Formula Field" data-bind="click: saveFormulaField, visible: isFormulaField() && customFieldView() == 'new'">Save</a>
-            <a href="#" class="btn btn-sm" title="Custom Field using Formula" data-bind="click: cancelFormulaField, text: isFormulaField()? 'Cancel': 'Customize', css: {'btn-primary': !isFormulaField(), 'btn-danger': isFormulaField}"></a>
-        </div>
     </div>
 </script>
 
@@ -3156,7 +3132,7 @@
 
         <!-- Access -->
         <div class="card flex-fill expandable-panel" id="accessPanel"
-             data-bind="css:{'collapsed-vertical': panels.isCollapsed('accessPanel')}, visible: adminMode() && !isFormulaField()">
+             data-bind="css:{'collapsed-vertical': panels.isCollapsed('accessPanel')}, visible: adminMode">
           <div class="card-header p-1" data-bind="click:function(){panels.togglePanel('accessPanel')}">
             <i class="fa fa-key"></i>Security
           </div>
@@ -3429,7 +3405,7 @@
                                     <i class="fa fa-chevron-down float-end panel-chevron" data-bind="css: {'fa-chevron-right': panels.isCollapsed('lp-selectedPanel')}"></i>
                                 </div>
                                 <div class="card-body p-2 designer-auto-update" data-bind="visible: !panels.isCollapsed('lp-selectedPanel')" style="max-height: 300px; overflow-y: auto;">
-                                    <div class="mb-2" data-bind="hidden: useStoredProc() || isFormulaField()">
+                                    <div class="mb-2" data-bind="hidden: useStoredProc">
                                         <div data-bind="with: textQuery.searchFields">
                                             <select class="form-control" data-bind="select2: {dropdownParent: $('#choose-data-design'), placeholder: 'Search for a Data Field...', ajax: { url: url, dataType: 'json', data: query, processResults: processResults, headers: headers }, minimumInputLength: 2, allowClear: true }, value: selectedOption"></select>
                                         </div>
@@ -3572,23 +3548,7 @@
                                     <div data-bind="template: 'designer-choose-visual'"></div>
                                 </div>
                             </div>
-                            <div id="customFunctionSection" data-bind="visible: isFunctionField() && ReportType() === 'List'" class="custom-field-design">
-                                <br />
-                                <div class="card">
-                                    <div class="card-header"><b>Build Custom Field</b></div>
-                                    <div class="card-body" data-bind="template: 'custom-function-designer'"></div>
-                                </div>
-                                <div class="clearfix"></div>
-                            </div>
                             <div data-bind="template: 'json-field-picker'"></div>
-                            <div id="customFieldSection" data-bind="visible: isFormulaField" class="custom-field-design">
-                                <br />
-                                <div class="card">
-                                    <div class="card-header"><b>Build Custom Field</b></div>
-                                    <div class="card-body" data-bind="template: 'custom-field-designer'"></div>
-                                </div>
-                                <div class="clearfix"></div>
-                            </div>
                             <br />
                             <div class="card card-body">
                                 <div class="row">
@@ -3702,20 +3662,6 @@
 
                         <!-- ==================== LIVE PREVIEW MODE (activeDesign ON) ==================== -->
                         <div data-bind="css: {'d-flex': activeDesign(), 'd-none': !activeDesign()}" class="live-preview-area flex-column" style="height: 100%;">
-                            <!-- Custom Field (shown above preview when active) -->
-                            <div data-bind="visible: isFormulaField()" class="mb-2">
-                                <div class="card custom-field-design">
-                                    <div class="card-header py-1"><i class="fa fa-magic"></i> Build Custom Field</div>
-                                    <div class="card-body" data-bind="template: 'custom-field-designer'"></div>
-                                </div>
-                            </div>
-                            <!-- Custom Function (shown above preview when active) -->
-                            <div data-bind="visible: isFunctionField() && ReportType() === 'List'" class="mb-2">
-                                <div class="card custom-field-design">
-                                    <div class="card-header py-1"><i class="fa fa-magic"></i> Build Custom Function</div>
-                                    <div class="card-body" data-bind="template: 'custom-function-designer'"></div>
-                                </div>
-                            </div>
                             <div class="card flex-grow-1 d-flex flex-column" style="min-height: 0;">
                                 <div class="card-header py-2 d-flex align-items-center justify-content-between bg-light">
                                     <span><i class="fa fa-desktop"></i> Live Preview</span>
@@ -3772,6 +3718,28 @@
                 </button>
             </div>
 
+        </div>
+    </div>
+    <div class="custom-field-design needs-validation" style="display: none;" data-bind="visible: formulaPanelOpen, drSidePanel: { open: formulaPanelOpen, wide: true, light: true, inModal: true, keepOpen: true }">
+        <div class="dr-side-head dr-side-only">
+            <h5 class="dr-side-title" data-bind="text: currentFormulaField() ? 'Edit Custom Field' : 'Add Custom Field'"></h5>
+            <button type="button" class="btn-close" aria-label="Close" data-bind="click: cancelFormulaField"></button>
+        </div>
+        <div data-bind="template: 'custom-field-designer'"></div>
+        <div class="dr-side-foot dr-side-only">
+            <button type="button" class="btn btn-light border" data-bind="click: cancelFormulaField">Cancel</button>
+            <button type="button" class="btn btn-primary" data-bind="click: saveFormulaField, visible: customFieldView() == 'new'">Save</button>
+        </div>
+    </div>
+    <div class="custom-field-design needs-validation" style="display: none;" data-bind="visible: functionPanelOpen, drSidePanel: { open: functionPanelOpen, wide: true, light: true, inModal: true, keepOpen: true }">
+        <div class="dr-side-head dr-side-only">
+            <h5 class="dr-side-title" data-bind="text: currentFormulaField() ? 'Edit Function Field' : 'Add Function Field'"></h5>
+            <button type="button" class="btn-close" aria-label="Close" data-bind="click: cancelFunctionField"></button>
+        </div>
+        <div data-bind="template: 'custom-function-designer'"></div>
+        <div class="dr-side-foot dr-side-only">
+            <button type="button" class="btn btn-light border" data-bind="click: cancelFunctionField">Cancel</button>
+            <button type="button" class="btn btn-primary" data-bind="click: saveFunctionField">Save</button>
         </div>
     </div>
 </script>

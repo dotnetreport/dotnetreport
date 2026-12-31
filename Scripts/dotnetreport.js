@@ -7370,22 +7370,24 @@ var reportViewModel = function (options) {
 	self.functionExpressionEditor = {
 		value: self.functionExpression,
 		create: function (element) { return new functionEditor(options, element); },
-		layout: function () { return self.activeDesign(); }
+		layout: function () { return self.isFunctionField(); }
 	};
 	self.designFunctionField = function () {
-		if (self.isFunctionField()) {
-			self.isFunctionField(false);
-		} else {
-			self.functionExpression('');
-			self.isFunctionField(true);
-			setTimeout(function () {
-				var target = document.getElementById("customFunctionSection");
-				if (target) {
-					target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-				}
-			}, 300);
-		}
+		self.functionExpression('');
+		self.isFunctionField(true);
 	}
+	self.cancelFunctionField = function () {
+		self.isFunctionField(false);
+		self.clearFormulaField();
+	};
+	self.formulaPanelOpen = ko.pureComputed({
+		read: function () { return self.isFormulaField(); },
+		write: function (open) { if (open !== self.isFormulaField()) self.cancelFormulaField(); }
+	});
+	self.functionPanelOpen = ko.pureComputed({
+		read: function () { return self.isFunctionField() && self.ReportType() === 'List'; },
+		write: function (open) { if (open) self.designFunctionField(); else if (self.isFunctionField()) self.cancelFunctionField(); }
+	});
 
 	self.customSqlField = new sqlFieldModel({adminMode: self.adminMode()});
 	self.hasAdvancedCustomFields = ko.pureComputed(function () { return self.adminMode() || self.hasPermission('AdvancedCustomFields'); });
@@ -7595,14 +7597,6 @@ var reportViewModel = function (options) {
 			self._editIndex = null;
 		}
 		self.isFormulaField(!self.isFormulaField());
-		if (self.isFormulaField()) {
-			setTimeout(function () {
-				var target = document.getElementById("customFieldSection");
-				if (target) {
-					target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-				}
-			}, 300);
-		}
 	};
 	self.removeField = function (field) {
 		bootbox.confirm("Are you sure you would like to remove this field?", function (r) {
@@ -7738,15 +7732,7 @@ var reportViewModel = function (options) {
 		}
 		const index = self.SelectedFields.indexOf(field);
 		self._editIndex = index;
-		self.currentFormulaField(field)
-		if (self.isFormulaField()) {
-			setTimeout(function () {
-			var target = document.getElementById("customFieldSection");
-			if (target) {
-				target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-			}
-		}, 300); // delay ensures DOM is updated
-		}
+		self.currentFormulaField(field);
 	}
 
 	self.saveFormulaField = function () {
@@ -14544,7 +14530,7 @@ var reportViewModel = function (options) {
 		if (options.reportWizard == null) return;
 		var containerSelector; var isValid = true; var firstInvalid = null
 
-		if (self.activeDesign()) {
+		if (self.activeDesign() && validateCustomOnly !== true) {
 			containerSelector = $(".live-preview-designer"); // design mode
 		} else {
 			containerSelector = options.reportWizard; // modal wizard
@@ -14552,7 +14538,7 @@ var reportViewModel = function (options) {
 
 		var selector;
 		if (validateCustomOnly === true) {
-			selector = ".custom-field-design input, .custom-field-design select";
+			selector = ".custom-field-design.open input, .custom-field-design.open select";
 		} else if (!self.activeDesign()) {
 			selector = "input:visible, select:visible";
 		} else {
