@@ -289,7 +289,32 @@ namespace ReportBuilder.Web.Controllers
             "/ReportApi/SaveDataDrivenQuery",
             "/ReportApi/DeleteDataDrivenQuery",
             "/ReportApi/SaveSharedCustomField",
-            "/ReportApi/DeleteSharedCustomField"
+            "/ReportApi/DeleteSharedCustomField",
+            "/ReportApi/UpdateReportAccess",
+            "/ReportApi/AddDataConnection",
+            "/ReportApi/UpdateDataConnection",
+            "/ReportApi/UpdateDataConnectionSetting",
+            "/ReportApi/CopyDataConnectionReports",
+            "/ReportApi/CopyDataConnectionSchema",
+            "/ReportApi/GetDataConnections",
+            "/ReportApi/GetScheduledReportsAndDashboards",
+            "/ReportApi/SaveAccountSettings",
+            "/ReportApi/SaveFolderDetails",
+            "/ReportApi/SaveCategories",
+            "/ReportApi/SaveCategoriesData",
+            "/ReportApi/SaveTable",
+            "/ReportApi/SaveTableData",
+            "/ReportApi/DeleteTable",
+            "/ReportApi/DeleteSchedule",
+            "/ReportApi/SaveProcedure",
+            "/ReportApi/SaveProcedureData",
+            "/ReportApi/DeleteProcedure",
+            "/ReportApi/SaveRelations",
+            "/ReportApi/SaveRelationsData",
+            "/ReportApi/SaveCustomFunction",
+            "/ReportApi/SaveCustomFunctionData",
+            "/ReportApi/DeleteCustomFunction",
+            "/ReportApi/GetCustomFunctionUsage"
         };
 
         // Admin Mode or the matching permission; the Api checks again
@@ -1885,6 +1910,10 @@ namespace ReportBuilder.Web.Controllers
         [HttpPost]
         public async Task<IActionResult> CheckCustomFunction(CheckCustomFunctionCall data)
         {
+            if (!GetSettings().CanUseAdminMode)
+            {
+                return StatusCode(403, new { Message = "You are not authorized to perform this action" });
+            }
             try
             {
                 var functions = await DotNetReportHelper.GetApiFunctions();
@@ -1901,6 +1930,10 @@ namespace ReportBuilder.Web.Controllers
         [HttpPost]
         public async Task<IActionResult> BuildDynamicFunctions()
         {
+            if (!GetSettings().CanUseAdminMode)
+            {
+                return StatusCode(403, new { Message = "You are not authorized to perform this action" });
+            }
             try
             {
                 var settings = GetSettings();
