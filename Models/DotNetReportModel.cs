@@ -2431,23 +2431,6 @@ namespace ReportBuilder.Web.Models
                 ";
             }
 
-            var sqlQry = $@"
-                SELECT * FROM (
-                    {baseQuery}
-                ) src
-                PIVOT (
-                    {pivotFunction} ([{nextColumnName}])
-                    FOR [{pivotColumn}] IN ({string.Join(", ", distinctValues)})
-                ) AS pvt
-            ";
-
-            var sqlCount = $"SELECT COUNT(*) FROM ({sqlQry}) as countQry";
-            var totalRecords = databaseConnection.GetTotalRecords(connectionString, sqlCount, finalPivotSql, parameters);
-
-            sqlQry += "\r\n" +
-                $" ORDER BY 1 {(desc ? "DESC" : "")} \r\n" +
-                $" OFFSET {(pageNumber - 1) * pageSize} ROWS FETCH NEXT {pageSize} ROWS ONLY";
-
             try
             {
                 dts = databaseConnection.ExecuteQuery(connectionString, finalPivotSql, parameters);
@@ -2456,6 +2439,9 @@ namespace ReportBuilder.Web.Models
             {
                 throw new Exception($"{ex.Message}\r\n\r\n-- Generated Pivot SQL --\r\n{finalPivotSql}", ex);
             }
+
+            dts = SortPivotRows(dts, reportDataJson, baseDataTable.Columns.Cast<DataColumn>().Take(pivotColumnIndex).Select(c => c.ColumnName).ToList());
+            var totalRecords = dts.Rows.Count;
 
             var headerRows = new List<List<string>>();
             int levels = pivotColumns.Count;
@@ -2795,6 +2781,60 @@ namespace ReportBuilder.Web.Models
                 .Select(x => Regex.Replace((string)x["CustomLabel"] ?? "", "[\\[\\]\"`]", ""))
                 .Where(x => x != "")
                 .ToList();
+        }
+
+        private static DataTable SortPivotRows(DataTable dt, string reportDataJson, List<string> rowFields)
+        {
+            if (dt.Rows.Count < 2) return dt;
+            var report = string.IsNullOrEmpty(reportDataJson) ? new JObject() : JObject.Parse(reportDataJson);
+            var fields = report["GroupFunctionList"] as JArray ?? new JArray();
+            string Text(JToken t) => t == null || t.Type == JTokenType.Null ? "" : t.ToString();
+            string RowColumn(JToken fieldId)
+            {
+                var label = Text(fieldId) == "" ? "" : Regex.Replace(Text(fields.FirstOrDefault(x => Text(x["FieldID"]) == Text(fieldId))?["CustomLabel"]), "[\\[\\]\"`]", "");
+                return rowFields.FirstOrDefault(x => x.Equals(label, StringComparison.OrdinalIgnoreCase) && dt.Columns.Contains(x));
+            }
+
+            var sorts = new List<(string column, bool desc)> { (RowColumn(report["SortBy"]), Text(report["SortDesc"]).Equals("true", StringComparison.OrdinalIgnoreCase)) };
+            foreach (var sort in report["SelectedSorts"] as JArray ?? new JArray())
+                sorts.Add((RowColumn(sort["FieldId"]), Text(sort["Descending"]).Equals("true", StringComparison.OrdinalIgnoreCase)));
+            sorts = sorts.Where(x => x.column != null).ToList();
+            if (sorts.Count == 0)
+                sorts = rowFields.Where(x => dt.Columns.Contains(x) && GetPivotRowKeys(dt, x).isMonth).Take(1).Select(x => (x, false)).ToList();
+            if (sorts.Count == 0) return dt;
+
+            IOrderedEnumerable<int> order = null;
+            foreach (var (column, desc) in sorts)
+            {
+                var keys = GetPivotRowKeys(dt, column).keys;
+                if (order == null) order = desc ? Enumerable.Range(0, dt.Rows.Count).OrderByDescending(i => keys[i]) : Enumerable.Range(0, dt.Rows.Count).OrderBy(i => keys[i]);
+                else order = desc ? order.ThenByDescending(i => keys[i]) : order.ThenBy(i => keys[i]);
+            }
+
+            var sorted = dt.Clone();
+            foreach (var i in order) sorted.ImportRow(dt.Rows[i]);
+            return sorted;
+        }
+
+        private static (List<IComparable> keys, bool isMonth) GetPivotRowKeys(DataTable dt, string column)
+        {
+            var values = dt.Rows.Cast<DataRow>().Select(r => r[column]).ToList();
+            if (dt.Columns[column].DataType != typeof(string))
+                return (values.Select(v => v == DBNull.Value ? null : v as IComparable).ToList(), false);
+
+            var texts = values.Select(v => v == DBNull.Value ? "" : v.ToString().Trim()).ToList();
+            var filled = texts.Where(x => x != "").ToList();
+            var months = System.Globalization.CultureInfo.InvariantCulture.DateTimeFormat.MonthNames.Take(12).Select(x => x.ToLowerInvariant()).ToList();
+            if (filled.Count > 0 && filled.All(x => months.Contains(x.ToLowerInvariant())))
+                return (texts.Select(x => x == "" ? null : (IComparable)months.IndexOf(x.ToLowerInvariant())).ToList(), true);
+
+            foreach (var format in new[] { "MMM yyyy", "MMMM yyyy", "MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd" })
+            {
+                if (filled.Count > 0 && filled.All(x => DateTime.TryParseExact(x, format, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _)))
+                    return (texts.Select(x => x == "" ? null : (IComparable)DateTime.ParseExact(x, format, System.Globalization.CultureInfo.InvariantCulture)).ToList(), true);
+            }
+
+            return (texts.Select(x => (IComparable)x).ToList(), false);
         }
 
         public static List<string> GetPivotColumnOrder(string reportDataJson)
