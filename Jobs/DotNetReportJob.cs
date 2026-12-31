@@ -346,10 +346,12 @@ namespace ReportBuilder.Web.Jobs
                                 if (isDashboard)
                                 {
                                     reportsToRun = JsonConvert.DeserializeObject<List<DotNetReportScheduleModel>>(content);
+                                    foreach (var r in reportsToRun) ApplySavedColumnSettings(r.Columns, ColumnsOf(r));
                                 }
                                 else
                                 {
                                     reportToRun = JsonConvert.DeserializeObject<DotNetReportScheduleModel>(content);
+                                    ApplySavedColumnSettings(reportToRun.Columns, ColumnsOf(reportToRun));
                                 }
 
                                 DiagLog($"[{report.Name}] RunScheduledItem sent localRunTime={schedule.NextRun:yyyy-MM-ddTHH:mm:ss} dataFilters={schedule.DataFilters ?? "(null)"}"
@@ -707,6 +709,35 @@ namespace ReportBuilder.Web.Jobs
                 await client.GetAsync($"{apiUrl}/ReportApi/LogScheduleSent?account={accountApiKey}&dataConnect={databaseApiKey}&scheduleId={schedule.Id}&itemId={itemId}&isDashboard={isDashboard}&itemName={itemName}&format={format}&sentTo={sentTo}&isError={isError}&message={msg}");
             }
             catch { /* logging failure should not break the job */ }
+        }
+
+        private static void ApplySavedColumnSettings(List<ReportHeaderColumn> columns, JArray saved)
+        {
+            if (columns == null || saved == null) return;
+            string Text(JToken t) => t == null || t.Type == JTokenType.Null || string.IsNullOrWhiteSpace(t.ToString()) ? null : t.ToString();
+
+            for (var i = 0; i < columns.Count && i < saved.Count; i++)
+            {
+                var column = columns[i];
+                if (column == null || !(saved[i] is JObject source)) continue;
+
+                column.fieldFormating = column.fieldFormating ?? Text(source["fieldFormat"]);
+                column.decimalPlacesDigit = column.decimalPlacesDigit ?? (int.TryParse(Text(source["decimalPlaces"]), out var digits) ? digits : (int?)null);
+
+                JObject settings = null;
+                try { settings = source["fieldSettings"] as JObject ?? JObject.Parse(Text(source["fieldSettings"]) ?? "{}"); }
+                catch (JsonException ex) { DiagLog("fieldSettings", ex); }
+                if (settings == null) continue;
+
+                column.currencySymbol = column.currencySymbol ?? Text(settings["currencyFormat"]);
+                column.headerAlign = column.headerAlign ?? Text(settings["headerAlign"]);
+                column.dateFormat = column.dateFormat ?? Text(settings["dateFormat"]);
+                column.customDateFormat = column.customDateFormat ?? Text(settings["customDateFormat"]);
+                column.fieldLabel2 = column.fieldLabel2 ?? Text(settings["fieldLabel2"]);
+                column.totalRowAggregate = column.totalRowAggregate ?? Text(settings["totalRowAggregate"]);
+                column.outerGroup = column.outerGroup || string.Equals(Text(settings["outerGroup"]), "true", StringComparison.OrdinalIgnoreCase);
+                if (string.Equals(Text(settings["outerGroupShowLabel"]), "false", StringComparison.OrdinalIgnoreCase)) column.outerGroupShowLabel = false;
+            }
         }
 
         public (string PivotColumn, string PivotFunction) PreparePivotData(List<ReportHeaderColumn> columns)
