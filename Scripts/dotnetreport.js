@@ -9479,6 +9479,7 @@ var reportViewModel = function (options) {
 		function isContained(src, dst) {
 			return typeof src === 'string' && typeof dst === 'string' && dst.includes(src);
 		}
+		const comparisonSuffix = /\((This (Month|Week) Last Year|Last (Year|Month|Week)( Last Year)?( To Date)?|\d+ (Year|Month|Week)s? ago( To Date)?)\)$/i;
 		function matchColumnName(src, dst, dbSrc, dbDst, agg) {
 			if (dst && dst.includes("|")) {
 				dst = dst.split("|").pop().trim();
@@ -9489,9 +9490,8 @@ var reportViewModel = function (options) {
 			if (agg && dbSrc && dbDst && agg + '(' + dbSrc + ')' == dbDst) return true;
 			if (agg == 'Count Distinct' && dbSrc && dbDst && 'Count(Distinct ' + dbSrc + ')' == dbDst) return true;
 			if ((agg == '% over Count' || agg == '% over Sum') && src && dst && isContained(src, dst)) return true;
-			if (dst.indexOf('(Last ') > -1 || dst.indexOf('Months ago)') > -1 || dst.indexOf('Years ago)') > -1) {
-				const match = dst.match(/\((Last Year|Last Month|\d+ Years? ago|\d+ Months? ago)\)$/);
-				dst = match ? dst.replace(match[0], '').trim() : dst;
+			if (comparisonSuffix.test(dst)) {
+				dst = dst.replace(comparisonSuffix, '').trim();
 				if (src == dst) return true;
 			}
 
@@ -9533,11 +9533,8 @@ var reportViewModel = function (options) {
 					if (!col) col = _.find(self.SelectedFields(), function (x) { return x.dbField == e.SqlField; });
 					if (!col) col = _.find(self.SelectedFields(), function (x) { return matchColumnName(x.fieldName, e.ColumnName, x.dbField, e.SqlField, x.selectedAggregate()); });
 				}
-				if (col && col.fieldLabel && col.fieldLabel() && (e.ColumnName.indexOf('(Last ') > -1 || e.ColumnName.indexOf('Months ago)') > -1 || e.ColumnName.indexOf('Years ago)') > -1)) {
-					const match = e.ColumnName.match(/\((Last Year|Last Month|\d+ Years? ago|\d+ Months? ago)\)$/);
-					e.ColumnName = col.fieldLabel() + ' ' + (match ? match[0] : '');
-					col = null;
-				}
+				const comparison = col && col.fieldLabel && col.fieldLabel() ? e.ColumnName.match(comparisonSuffix) : null;
+				if (comparison) e.ColumnName = col.fieldLabel() + ' ' + comparison[0];
 				if (col && col.linkField()) {
 					e.linkItem = col.linkFieldItem.toJs();
 					e.linkField = true;
@@ -9562,7 +9559,7 @@ var reportViewModel = function (options) {
 				e.fieldConditionOp = col.fieldConditionOp || ko.observable();
 				e.fieldConditionVal = col.fieldConditionVal || [];
 				e.fieldFormat = col.fieldFormat || ko.observable();
-				e.fieldLabel = col.fieldLabel || ko.observable();
+				e.fieldLabel = comparison ? ko.observable(e.ColumnName) : (col.fieldLabel || ko.observable());
 				e.fieldName = e.ColumnName || col.fieldName;
 				e.fieldWidth = ko.computed(function () {
 					var foundColumn = self.PivotColumnsWidth()?.find(function (col) {
@@ -11141,70 +11138,97 @@ var reportViewModel = function (options) {
 		}
 
 		if (self.IncludeSubTotal() && self.hasPivotColumn()==false) {
-			ajaxcall({
-				url: options.runReportApiUrl,
-				type: "POST",
-				data: JSON.stringify({
-					method: "/ReportApi/RunReport",
-					SaveReport: false,
-					ReportJson: JSON.stringify(self.BuildReportData()),
-					adminMode: self.adminMode(),
-					SubTotalMode: true,
-					reportData: '',
-					pivotColumn: '',
-					pivotFunction: '',
-					useAltPivot: self.appSettings.useAltPivot
-				}),
-				noBlocking: self.ReportMode()=='dashboard'
-			}).done(function (subtotalsqlResult) {
-				if (subtotalsqlResult.d) { subtotalsqlResult = subtotalsqlResult.d; }
-				if (subtotalsqlResult.result) { subtotalsqlResult = subtotalsqlResult.result; }
-				var pivotData = self.preparePivotData();
-				var reportData = pivotData.pivotColumn != null ? self.BuildReportData() : '';
-				ajaxcall({
-					url: options.execReportUrl,
+			var loadTotals = function (seriesIndex) {
+				var isComparison = seriesIndex >= 0;
+				return ajaxcall({
+					url: options.runReportApiUrl,
 					type: "POST",
 					data: JSON.stringify({
-						reportSql: subtotalsqlResult.sql,
-						connectKey: subtotalsqlResult.connectKey,
-						reportType: self.ReportType(),
-						pageNumber: 1,
-						pageSize: 1,
-						sortBy: '',
-						desc: false,
-						reportSeries: '',
-						reportData: pivotData.pivotColumn ? JSON.stringify(reportData) : '',
-						SubTotalMode: pivotData.pivotColumn ? true : false,
-						includeColumnTotal: self.IncludeColumnTotal(),
-						pivotColumn: pivotData.pivotColumn,
-						pivotFunction: pivotData.pivotFunction,
-						useAltPivot: self.appSettings.useAltPivot,
+						method: "/ReportApi/RunReport",
+						SaveReport: false,
+						ReportJson: JSON.stringify(self.BuildReportData([], isComparison, seriesIndex)),
 						adminMode: self.adminMode(),
+						SubTotalMode: true,
+						reportData: '',
+						pivotColumn: '',
+						pivotFunction: '',
+						useAltPivot: self.appSettings.useAltPivot
 					}),
-					noBlocking: self.ReportMode() == 'dashboard'
-				}).done(function (subtotalResult) {
+					noBlocking: self.ReportMode()=='dashboard'
+				}).then(function (subtotalsqlResult) {
+					if (subtotalsqlResult.d) { subtotalsqlResult = subtotalsqlResult.d; }
+					if (subtotalsqlResult.result) { subtotalsqlResult = subtotalsqlResult.result; }
+					var pivotData = self.preparePivotData();
+					var reportData = pivotData.pivotColumn != null ? self.BuildReportData([], isComparison, seriesIndex) : '';
+					return ajaxcall({
+						url: options.execReportUrl,
+						type: "POST",
+						data: JSON.stringify({
+							reportSql: subtotalsqlResult.sql,
+							connectKey: subtotalsqlResult.connectKey,
+							reportType: self.ReportType(),
+							pageNumber: 1,
+							pageSize: 1,
+							sortBy: '',
+							desc: false,
+							reportSeries: '',
+							reportData: pivotData.pivotColumn ? JSON.stringify(reportData) : '',
+							SubTotalMode: pivotData.pivotColumn ? true : false,
+							includeColumnTotal: self.IncludeColumnTotal(),
+							pivotColumn: pivotData.pivotColumn,
+							pivotFunction: pivotData.pivotFunction,
+							useAltPivot: self.appSettings.useAltPivot,
+							adminMode: self.adminMode(),
+						}),
+						noBlocking: self.ReportMode() == 'dashboard'
+					});
+				}).then(function (subtotalResult) {
 					if (subtotalResult.d) { subtotalResult = subtotalResult.d; }
-					if (subtotalResult.result) { subtotalResult = subtotalResult.result }
-					processCols(subtotalResult.ReportData.Columns, true);
-					_.forEach(subtotalResult.ReportData.Rows, function (dr) {
-						processRow(dr.Items, subtotalResult.ReportData.Columns);
-						_.forEach(dr.Items, function (item) {
-							var colName = item.Column.ColumnName;
-							var field = _.find(self.SelectedFields(), function (f) {
-								return (f.fieldDbName || f.fieldName) === colName;
-							});
-							if (field) {
-								item._showInTotalRow = field.dontSubTotal() == false;								
-								item._aggregate = field.totalRowAggregate()
-							} else {
-								item._showInTotalRow = true;
-								item._aggregate = "Sum";
-							}
+					return subtotalResult.result || subtotalResult;
+				});
+			};
+
+			var totalsRun = self._totalsRun = (self._totalsRun || 0) + 1;
+			var seriesNames = self.useStoredProc() ? [] : _.map(self.AdditionalSeries(), function (e) { return e.Value(); });
+			var requests = [loadTotals(-1)].concat(_.map(seriesNames, function (name, i) { return loadTotals(i); }));
+			$.when.apply($, requests).done(function () {
+				if (totalsRun !== self._totalsRun) return;
+				var results = _.toArray(arguments);
+				var totals = results[0].ReportData;
+				_.forEach(results.slice(1), function (r, i) {
+					_.forEach(r.ReportData.Columns.slice(1), function (c) {
+						c.ColumnName = c.ColumnName + ' (' + seriesNames[i] + ')';
+						totals.Columns.push(c);
+					});
+					_.forEach(totals.Rows, function (row, n) {
+						var match = r.ReportData.Rows[n];
+						_.forEach(match ? match.Items.slice(1) : [], function (item) {
+							item.Column.ColumnName = item.Column.ColumnName + ' (' + seriesNames[i] + ')';
+							row.Items.push(item);
 						});
 					});
-
-					self.ReportResult().SubTotals(subtotalResult.ReportData.Rows || []);
 				});
+
+				processCols(totals.Columns, true);
+				_.forEach(totals.Rows, function (dr) {
+					processRow(dr.Items, totals.Columns);
+					_.forEach(dr.Items, function (item, i) {
+						item.Column.fieldLabel = totals.Columns[i].fieldLabel;
+						var colName = item.Column.ColumnName;
+						var field = _.find(self.SelectedFields(), function (f) {
+							return (f.fieldDbName || f.fieldName) === colName;
+						});
+						if (field) {
+							item._showInTotalRow = field.dontSubTotal() == false;								
+							item._aggregate = field.totalRowAggregate()
+						} else {
+							item._showInTotalRow = item.Value !== '';
+							item._aggregate = "Sum";
+						}
+					});
+				});
+
+				self.ReportResult().SubTotals(totals.Rows || []);
 			});
 		}
 

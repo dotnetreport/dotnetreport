@@ -3113,6 +3113,63 @@ namespace ReportBuilder.Web.Models
             return (qry, SplitSqlColumns(sql));
         }
 
+        public static void MergeComparisonData(DataTable main, DataTable comparison, string rangeName, string firstField)
+        {
+            var start = main.Columns.Count - 1;
+            for (var j = 1; j < comparison.Columns.Count; j++)
+                main.Columns.Add($"{comparison.Columns[j].ColumnName} ({rangeName})", comparison.Columns[j].DataType);
+
+            var byDay = firstField.ToUpper().StartsWith("CONVERT(VARCHAR(10)");
+            int? Day(object value) => DateTime.TryParse(Convert.ToString(value), out var date) ? date.Day : (int?)null;
+            var rows = new Dictionary<string, DataRow>();
+            string Key(object value) => byDay ? Day(value)?.ToString() ?? "" : Convert.ToString(value);
+            foreach (DataRow row in main.Rows) rows.TryAdd(Key(row[0]), row);
+
+            foreach (DataRow row in comparison.Rows)
+            {
+                if (!rows.TryGetValue(Key(row[0]), out var match))
+                {
+                    match = main.NewRow();
+                    match[0] = row[0];
+                    main.Rows.Add(match);
+                }
+                for (var j = 1; j < comparison.Columns.Count; j++) match[start + j] = row[j];
+            }
+        }
+
+        private async static Task<(DataTable dt, SqlQuery qry, List<string> sqlFields)> GetDataTable(string reportSql, string connectKey, string reportDataJson, List<ReportHeaderColumn> columns = null)
+        {
+            var data = await GetDataTable(reportSql, connectKey);
+            var sqls = reportSql.Split(new[] { "%2C", "," }, StringSplitOptions.RemoveEmptyEntries);
+            if (sqls.Length < 2 || string.IsNullOrEmpty(reportDataJson) || data.dt.Columns.Count == 0) return data;
+
+            var ranges = (JObject.Parse(reportDataJson)["Series"] as JArray ?? new JArray()).Select(x => (string)x["Value"]).ToList();
+            var mainColumns = data.dt.Columns.Cast<DataColumn>().Select(x => x.ColumnName).ToList();
+            var count = Math.Min(sqls.Length - 1, ranges.Count);
+            if (columns != null && columns.Count == mainColumns.Count + (mainColumns.Count - 1) * count)
+                columns.RemoveRange(mainColumns.Count, columns.Count - mainColumns.Count);
+
+            for (var i = 0; i < count; i++)
+            {
+                var comparison = await GetDataTable(sqls[i + 1], connectKey);
+                MergeComparisonData(data.dt, comparison.dt, ranges[i], data.sqlFields.FirstOrDefault() ?? "");
+                data.sqlFields.AddRange(comparison.sqlFields.Skip(1));
+
+                foreach (var name in columns == null ? new List<string>() : mainColumns.Skip(1).ToList())
+                {
+                    var column = (columns.FirstOrDefault(x => x.fieldName == name)
+                        ?? columns.Where(x => !string.IsNullOrEmpty(x.fieldName) && name.StartsWith(x.fieldName)).OrderByDescending(x => x.fieldName.Length).FirstOrDefault())?.Copy();
+                    if (column == null) continue;
+                    column.fieldName = $"{name} ({ranges[i]})";
+                    column.fieldLabel = string.IsNullOrWhiteSpace(column.fieldLabel) ? null : $"{column.fieldLabel} ({ranges[i]})";
+                    column.fieldLabel2 = null;
+                    columns.Add(column);
+                }
+            }
+
+            return data;
+        }
+
         private async static Task<(DataTable dt, SqlQuery qry, List<string> sqlFields)> GetDataTable(string reportSql, string connectKey)
         {
             var (qry, sqlFields) = ParseReportSql(reportSql);
@@ -3674,7 +3731,7 @@ namespace ReportBuilder.Web.Models
         {
             var connectionString = DotNetReportHelper.GetConnectionString(connectKey);
             IDatabaseConnection databaseConnection = DatabaseConnectionFactory.GetConnection(dbtype);
-            var data = await GetDataTable(reportSql, connectKey);
+            var data = await GetDataTable(reportSql, connectKey, pivot || !string.IsNullOrEmpty(pivotColumn) ? null : expandSqls, columns);
 
             var qry = data.qry;
             var sqlFields = data.sqlFields;
@@ -4258,7 +4315,7 @@ namespace ReportBuilder.Web.Models
 
             var connectionString = DotNetReportHelper.GetConnectionString(connectKey);
             IDatabaseConnection databaseConnection = DatabaseConnectionFactory.GetConnection(dbtype);
-            var data = await GetDataTable(reportSql, connectKey);
+            var data = await GetDataTable(reportSql, connectKey, pivot || !string.IsNullOrEmpty(pivotColumn) ? null : expandSqls, columns);
 
             var qry = data.qry;
             var sqlFields = data.sqlFields;
@@ -7100,7 +7157,7 @@ namespace ReportBuilder.Web.Models
                 // Build the report data model so the print page can render without re-querying.
                 var connectionString = DotNetReportHelper.GetConnectionString(connectKey);
                 IDatabaseConnection databaseConnection = DatabaseConnectionFactory.GetConnection(dbtype);
-                var data = await GetDataTable(reportSql, connectKey);
+                var data = await GetDataTable(reportSql, connectKey, string.IsNullOrEmpty(pivotColumn) ? expandSqls : null);
                 var qry = data.qry;
                 var sqlFields = data.sqlFields;
                 var dt = data.dt;
@@ -7682,7 +7739,7 @@ namespace ReportBuilder.Web.Models
         public static async Task<string> GetXmlFile(string reportSql, string connectKey, string reportName, string expandSqls = null, string pivotColumn = null, string pivotFunction = null)
         {           
             var ds = new DataSet();
-            var data = await GetDataTable(reportSql, connectKey);
+            var data = await GetDataTable(reportSql, connectKey, string.IsNullOrEmpty(pivotColumn) ? expandSqls : null);
             var dt = data.dt;
             RemoveColumnsBySubstring(dt, "__prm__");
             var connectionString = DotNetReportHelper.GetConnectionString(connectKey);

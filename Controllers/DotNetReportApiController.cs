@@ -785,7 +785,6 @@ namespace ReportBuilder.Web.Controllers
                 }
                 var allSqls = reportSql.Split(new string[] { "%2C", "," }, StringSplitOptions.RemoveEmptyEntries);
                 var dtPaged = new DataTable();
-                var dtCols = 0;
                 bool hasTop = false;
                 DataTable pivotTotals = null;
                 List<string> fields = new List<string>();
@@ -998,7 +997,6 @@ namespace ReportBuilder.Web.Controllers
                         }
 
                         dtPaged = dtPagedRun;
-                        dtCols = dtPagedRun.Columns.Count;
                     }
                     else if (i > 0)
                     {
@@ -1006,54 +1004,8 @@ namespace ReportBuilder.Web.Controllers
                         if (!string.IsNullOrEmpty(reportSeries))
                             series = reportSeries.Split(new string[] { "%2C", "," }, StringSplitOptions.RemoveEmptyEntries);
 
-                        var j = 1;
-                        while (j < dtPagedRun.Columns.Count)
-                        {
-                            var col = dtPagedRun.Columns[j++];
-                            dtPaged.Columns.Add($"{col.ColumnName} ({series[i - 1]})", col.DataType);
-                            fields.Add(sqlFields[j - 1]);
-                        }
-
-                        foreach (DataRow dr in dtPagedRun.Rows)
-                        {
-                            DataRow match = dtPaged.AsEnumerable().FirstOrDefault(drun => Convert.ToString(drun[0]) == Convert.ToString(dr[0]));
-                            if (fields[0].ToUpper().StartsWith("CONVERT(VARCHAR(10)")) // group by day
-                            {
-                                match = dtPaged.AsEnumerable().Where(r => !string.IsNullOrEmpty(r.Field<string>(0)) && !string.IsNullOrEmpty((string)dr[0]) && Convert.ToDateTime(r.Field<string>(0)).Day == Convert.ToDateTime((string)dr[0]).Day).FirstOrDefault();
-                            }
-                            if (match != null)
-                            {
-                                // If a matching row is found, merge the data
-                                j = 1;
-                                while (j < dtPagedRun.Columns.Count)
-                                {
-                                    match[j + i + dtCols - 2] = dr[j];
-                                    j++;
-                                }
-                            }
-                            else
-                            {
-                                // If no matching row is found, add the entire row from dtPagedRun
-                                DataRow newRow = dtPaged.NewRow();
-                                newRow[0] = dr[0]; // Set the first column with the non-matching value
-
-                                // Set the values from dtPagedRun into the new row, offset by the correct index
-                                j = 1;
-                                while (j < dtPagedRun.Columns.Count)
-                                {
-                                    newRow[j + i + dtCols - 2] = dr[j];
-                                    j++;
-                                }
-
-                                // Set the rest of the values in newRow to DBNull.Value or some default value
-                                for (int k = 1; k < i + dtCols - 2; k++)
-                                {
-                                    newRow[k] = DBNull.Value;
-                                }
-
-                                dtPaged.Rows.Add(newRow);
-                            }
-                        }
+                        DotNetReportHelper.MergeComparisonData(dtPaged, dtPagedRun, series[i - 1], fields[0]);
+                        fields.AddRange(sqlFields.Skip(1));
                     }
                 }
 
