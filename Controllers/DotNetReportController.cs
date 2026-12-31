@@ -57,12 +57,17 @@ namespace ReportBuilder.Web.Controllers
         [AllowAnonymous]
         public IActionResult ReportPrint(string reportName, string reportDescription, string reportFilter, string reportType,
             int selectedFolder = 0, bool includeSubTotal = true, bool showUniqueRecords = false, bool aggregateReport = false, bool showDataWithGraph = true,
-            string reportSeries = "", bool expandAll = false, string reportData = "", string exportId = "")
+            string reportSeries = "", bool expandAll = false, string reportData = "", string exportId = "", string token = "")
         {
             var session = ExportSessionStore.Get(exportId);
             if (session == null)
             {
-                return Unauthorized();
+                session = ExportSessionStore.ValidateToken(token);
+                if (session == null)
+                {
+                    return Unauthorized();
+                }
+                exportId = ExportSessionStore.Save(session, exportId);
             }
 
             var settings = session.Settings;

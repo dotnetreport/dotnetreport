@@ -7078,11 +7078,13 @@ namespace ReportBuilder.Web.Models
                     }
                 };
                 var exportId = ExportSessionStore.Save(exportSession);
+                var exportToken = ExportSessionStore.CreateToken(exportSession);
 
                 var formData = new StringBuilder();
                 formData.AppendLine("<html><head><meta charset=\"utf-8\"></head><body>"); // without a charset the form posts é as Latin-1 (%E9)
                 formData.AppendLine($"<form action=\"{printUrl}\" method=\"post\" accept-charset=\"UTF-8\">");
                 formData.AppendLine($"<input name=\"exportId\" value=\"{HttpUtility.HtmlEncode(exportId)}\" />");
+                formData.AppendLine($"<input type=\"hidden\" name=\"token\" value=\"{HttpUtility.HtmlEncode(exportToken)}\" />");
                 formData.AppendLine($"<input name=\"reportId\" value=\"{reportId}\" />");
                 formData.AppendLine($"<input name=\"reportSql\" value=\"{HttpUtility.HtmlEncode(reportSql)}\" />");
                 formData.AppendLine($"<input name=\"connectKey\" value=\"{HttpUtility.HtmlEncode(connectKey)}\" />");
@@ -8766,10 +8768,12 @@ namespace ReportBuilder.Web.Models
     {
         private static readonly MemoryCache _sessions = new MemoryCache(new MemoryCacheOptions());
 
-        public static string Save(ExportSession session)
+        private static readonly TimeSpan _lifetime = TimeSpan.FromMinutes(5);
+
+        public static string Save(ExportSession session, string id = null)
         {
-            var id = Guid.NewGuid().ToString("N");
-            _sessions.Set(id, session, TimeSpan.FromMinutes(5));
+            id = string.IsNullOrWhiteSpace(id) ? Guid.NewGuid().ToString("N") : id;
+            _sessions.Set(id, session, _lifetime);
             return id;
         }
 
@@ -8777,6 +8781,68 @@ namespace ReportBuilder.Web.Models
         {
             if (string.IsNullOrWhiteSpace(id)) return null;
             return _sessions.Get<ExportSession>(id);
+        }
+
+        public static string CreateToken(ExportSession session)
+        {
+            var key = GetTokenKey();
+            if (key == null || session == null) return "";
+
+            var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new ExportTokenPayload
+            {
+                Expires = DateTimeOffset.UtcNow.Add(_lifetime).ToUnixTimeSeconds(),
+                Session = session
+            });
+            using var hmac = new HMACSHA256(key);
+            return Base64UrlEncode(payload) + "." + Base64UrlEncode(hmac.ComputeHash(payload));
+        }
+
+        public static ExportSession ValidateToken(string token)
+        {
+            var key = GetTokenKey();
+            if (key == null || string.IsNullOrWhiteSpace(token)) return null;
+
+            try
+            {
+                var parts = token.Split('.');
+                if (parts.Length != 2) return null;
+
+                var payload = Base64UrlDecode(parts[0]);
+                using var hmac = new HMACSHA256(key);
+                if (!CryptographicOperations.FixedTimeEquals(hmac.ComputeHash(payload), Base64UrlDecode(parts[1]))) return null;
+
+                var data = System.Text.Json.JsonSerializer.Deserialize<ExportTokenPayload>(payload);
+                if (data == null || DateTimeOffset.UtcNow.ToUnixTimeSeconds() > data.Expires) return null;
+                return data.Session;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static byte[] GetTokenKey()
+        {
+            var config = DotNetReportHelper.StaticConfig;
+            var secret = config.GetValue<string>("dotNetReport:exportSessionKey");
+            if (string.IsNullOrEmpty(secret)) secret = config.GetValue<string>("dotNetReport:privateApiToken");
+            if (string.IsNullOrEmpty(secret) || secret.StartsWith("Your ", StringComparison.OrdinalIgnoreCase)) return null;
+            return SHA256.HashData(Encoding.UTF8.GetBytes("dotnetreport-export:" + secret));
+        }
+
+        private static string Base64UrlEncode(byte[] bytes) =>
+            Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        private static byte[] Base64UrlDecode(string text)
+        {
+            text = text.Replace('-', '+').Replace('_', '/');
+            return Convert.FromBase64String(text.PadRight(text.Length + (4 - text.Length % 4) % 4, '='));
+        }
+
+        private class ExportTokenPayload
+        {
+            public long Expires { get; set; }
+            public ExportSession Session { get; set; }
         }
     }
 
