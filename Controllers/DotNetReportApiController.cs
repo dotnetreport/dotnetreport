@@ -1871,6 +1871,29 @@ namespace ReportBuilder.Web.Controllers
             }
         }
 
+        public class CheckCustomFunctionCall
+        {
+            public CustomFunctionModel? Function { get; set; }
+            public int DeleteId { get; set; }
+        }
+
+        [ValidateAntiForgeryToken]
+        [HttpPost]
+        public async Task<IActionResult> CheckCustomFunction(CheckCustomFunctionCall data)
+        {
+            try
+            {
+                var functions = await DotNetReportHelper.GetApiFunctions();
+                var (renamed, errors) = DynamicCodeRunner.CheckChange(functions, data.Function, data.DeleteId);
+                if (errors.Count > 0) return Ok(new { success = false, compileErrors = errors });
+                return Ok(new { success = true, renamed = renamed.Select(x => new { id = x.Id, code = x.Code }) });
+            }
+            catch (Exception ex)
+            {
+                return Ok(new { success = false, errorMessage = ex.Message });
+            }
+        }
+
         [HttpPost]
         public async Task<IActionResult> BuildDynamicFunctions()
         {

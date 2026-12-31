@@ -3535,6 +3535,23 @@ var tablesViewModel = function (options, keys, previewData, activeTable) {
 	}
 }
 
+var reportUsage = {
+	count: function (reports) { return reports.length + (reports.length === 1 ? ' report' : ' reports'); },
+	list: function (reports) {
+		return '<ul class="mb-0 overflow-auto" style="max-height: 240px;">' + _.map(reports, function (r) { return '<li>' + _.escape(r) + '</li>'; }).join('') + '</ul>';
+	},
+	confirm: function (o) {
+		bootbox.dialog({
+			title: o.title,
+			message: o.message,
+			buttons: {
+				cancel: { label: 'Cancel', className: 'btn-secondary' },
+				ok: { label: o.label, className: o.className, callback: o.confirm }
+			}
+		});
+	}
+};
+
 var addListPaging = function (list) {
 	list.pager = new pagerViewModel({ autoPage: true, pageSize: 10 });
 	list.pager.totalRecords(list.filtered().length);
@@ -4422,28 +4439,69 @@ var customFunctionManageModel = function (options, keys) {
 		return valid;
 	}
 
+	function post(url, data) { return ajaxcall({ url: url, type: 'POST', data: JSON.stringify(data) }); }
+	function check(change) {
+		return post(options.checkCustomFunctionUrl, change).then(function (r) {
+			if (r && r.success) return r;
+			var errors = (r || {}).compileErrors || [];
+			if (!errors.length) toastr.error(_.escape((r || {}).errorMessage || 'Could not check this Custom Function'));
+			return $.Deferred().reject(errors).promise();
+		});
+	}
+	function usage(id) {
+		return post(options.apiUrl, {
+			method: '/ReportApi/GetCustomFunctionUsage',
+			model: JSON.stringify({ account: self.keys.AccountApiKey, dataConnect: self.keys.DatabaseApiKey, funcId: id })
+		}).then(function (r) {
+			if (r && r.d) r = r.d;
+			if (r && r.reports) return r.reports;
+			toastr.error(_.escape((r || {}).Message || 'Could not check which reports use this Custom Function'));
+			return $.Deferred().reject().promise();
+		});
+	}
+	function movedArgument(before, f) {
+		if (!before) return -1;
+		var old = _.map(before.parameters(), function (p) { return p.parameterName(); });
+		var now = _.map(f.parameters(), function (p) { return p.parameterName(); });
+		return _.findIndex(old, function (name, i) {
+			return name !== now[i] && (i >= now.length || _.includes(now, name) || _.includes(old, now[i]));
+		});
+	}
+
 	self.saveFunction = function () {
 		if (!validate()) return;
 		var f = self.selectedFunction();
+		var moved = movedArgument(_.find(self.functions(), function (x) { return x.id() === f.id(); }), f);
 
-		var e = ko.mapping.toJS(f, {
-			'ignore': []
+		return check({ Function: snapshot(f) }).then(function (checked) {
+			if (moved < 0) return submit(f, checked.renamed);
+			return usage(f.id()).then(function (reports) {
+				var affected = _.map(_.filter(reports, function (r) { return r.arguments > moved; }), 'name');
+				if (!affected.length) return submit(f, checked.renamed);
+				reportUsage.confirm({
+					title: 'Save Custom Function',
+					message: '<p>The arguments were reordered or removed, and this Custom Function is used in ' + reportUsage.count(affected) + '. ' + (affected.length === 1 ? 'It' : 'They') + ' may show incorrect values or errors until the function field is updated. Are you sure you would like to continue?</p>' + reportUsage.list(affected),
+					label: 'Save',
+					className: 'btn-primary',
+					confirm: function () { submit(f, checked.renamed); }
+				});
+			});
+		}, function (errors) {
+			if (_.isArray(errors) && errors.length) toastr.error('Custom Function not saved:<br>' + _.map(errors, _.escape).join('<br>'));
 		});
+	};
 
-		ajaxcall({
-			url: options.apiUrl,
-			type: 'POST',
-			data: JSON.stringify({
-				method: options.saveCustomFuncUrl,
-				model: JSON.stringify({
-					model: e,
-					account: self.keys.AccountApiKey,
-					dataConnect: self.keys.DatabaseApiKey
-				})
+	function submit(f, renamed) {
+		return post(options.apiUrl, {
+			method: options.saveCustomFuncUrl,
+			model: JSON.stringify({
+				model: ko.mapping.toJS(f, { 'ignore': [] }),
+				account: self.keys.AccountApiKey,
+				dataConnect: self.keys.DatabaseApiKey
 			})
 		}).done(function (result) {
-			if (!result) {
-				toastr.error('Error saving Function');
+			if (!result || result.Message) {
+				toastr.error(_.escape((result || {}).Message || 'Error saving Function'));
 				return false;
 			}
 
@@ -4452,13 +4510,20 @@ var customFunctionManageModel = function (options, keys) {
 			var item = new customFunctionModel(snapshot(f));
 			if (existing) self.functions.replace(existing, item);
 			else self.functions.push(item);
-			if (self.selectedFunction() === f) saved(JSON.stringify(snapshot(f)));
+			_.forEach(renamed, function (r) {
+				var match = _.find(self.functions(), function (x) { return x.id() === r.id; });
+				if (match) match.code(r.code);
+			});
+			if (self.selectedFunction() === f) {
+				if (_.some(renamed, { id: f.id() })) open(item);
+				else saved(JSON.stringify(snapshot(f)));
+			}
 
 			toastr.success('Function saved successfully');
 
 			self.buildCustomFunctions();
 		});
-	};
+	}
 
 	self.buildCustomFunctions = function () {
 		return ajaxcall({
@@ -4474,29 +4539,45 @@ var customFunctionManageModel = function (options, keys) {
 		});
 	}
 	self.deleteFunction = function (functionModel) {
-		bootbox.confirm("Are you sure you would like to delete the Custom Function '" + _.escape(functionModel.name()) + "'?", function (result) {
-			if (result) {
-				ajaxcall({
-					url: options.apiUrl,
-					type: 'POST',
-					data: JSON.stringify({
-						method: options.deleteCustomFuncUrl,
-						model: JSON.stringify({
-							account: self.keys.AccountApiKey,
-							dataConnect: self.keys.DatabaseApiKey,
-							funcId: functionModel.id()
-						})
-					})
-				}).done(function () {
-					toastr.success("Deleted Function " + _.escape(functionModel.name()));
-					self.functions.remove(function (x) { return x.id() === functionModel.id(); });
-					if (self.selectedFunction() && self.selectedFunction().id() === functionModel.id()) {
-						self.selectedFunction(null);
-					}
-
-					self.buildCustomFunctions();
+		var id = functionModel.id();
+		var name = _.escape(functionModel.name());
+		return check({ DeleteId: id }).then(function () {
+			return usage(id).then(function (reports) {
+				if (!reports.length) {
+					bootbox.confirm("Are you sure you would like to delete the Custom Function '" + name + "'?", function (ok) { if (ok) submitDelete(id, name, false); });
+					return;
+				}
+				reportUsage.confirm({
+					title: 'Delete Custom Function',
+					message: '<p>This Custom Function is used in ' + reportUsage.count(reports) + '. The columns using it will show an error until they are changed or removed. This cannot be undone. Are you sure you would like to delete it?</p>' + reportUsage.list(_.map(reports, 'name')),
+					label: 'Delete',
+					className: 'btn-danger',
+					confirm: function () { submitDelete(id, name, true); }
 				});
-			}
+			});
+		}, function (errors) {
+			if (!_.isArray(errors) || !errors.length) return;
+			bootbox.alert({
+				title: 'Delete Custom Function',
+				message: '<p>This Custom Function cannot be deleted because other functions use it. Please update them first.</p>' + reportUsage.list(errors)
+			});
+		});
+	};
+	function submitDelete(id, name, deleteIfInUse) {
+		return post(options.apiUrl, {
+			method: options.deleteCustomFuncUrl,
+			model: JSON.stringify({
+				account: self.keys.AccountApiKey,
+				dataConnect: self.keys.DatabaseApiKey,
+				funcId: id,
+				deleteIfInUse: deleteIfInUse
+			})
+		}).done(function (result) {
+			if (result && result.Message) { toastr.error(_.escape(result.Message)); return; }
+			toastr.success("Deleted Function " + name);
+			self.functions.remove(function (x) { return x.id() === id; });
+			if (self.selectedFunction() && self.selectedFunction().id() === id) self.selectedFunction(null);
+			self.buildCustomFunctions();
 		});
 	}
 };
