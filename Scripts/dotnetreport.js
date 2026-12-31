@@ -10906,6 +10906,7 @@ var reportViewModel = function (options) {
 
 				rows[level].push({
 					label: lbl,
+					style: pivotHeaderStyle(col.column),
 					colspan: child.colspan,
 					rowspan: Object.keys(child.children).length ? 1 : (depth - level),
 					group: nextGroup
@@ -10913,6 +10914,18 @@ var reportViewModel = function (options) {
 
 				generateHeaderRows(child, level + 1, rows, columns, depth, nextGroup);
 			});
+		}
+
+		function pivotHeaderStyle(column) {
+			const own = function (key) { return column ? ko.unwrap(column[key]) : ''; };
+			const fieldAlign = own('fieldAlign') !== 'Auto' ? own('fieldAlign') : '';
+			const styles = {
+				'background-color': own('headerBackColor') || self.headerStyle.backColor(),
+				'color': own('headerFontColor') || self.headerStyle.fontColor(),
+				'text-align': own('headerAlign') || fieldAlign || self.headerStyle.align(),
+				'font-weight': own('headerFontBold') || self.headerStyle.bold() ? 'bold' : ''
+			};
+			return _.map(styles, function (v, k) { return v ? k + ':' + _.escape(v) + ';' : ''; }).join('');
 		}
 
 		function renderPivotHeaders(columns, tableId, theadElement) {
@@ -10940,11 +10953,11 @@ var reportViewModel = function (options) {
 			html += '<tr>';
 
 			rowFields.forEach(f => {
-				html += `<th rowspan="${headerRows.length}">${f.label}</th>`;
+				html += `<th style="${pivotHeaderStyle(f.column)}" rowspan="${headerRows.length}">${f.label}</th>`;
 			});
 
 			headerRows[0].forEach(cell => {
-				let border = cell.label === "Total" ? 'style="border-left:2px solid;"' : '';
+				let border = `style="${cell.style}${cell.label === "Total" ? 'border-left:2px solid;' : ''}"`;
 				let cls = cell.group >= 0 ? `class="pivot-group-${cell.group}"` : '';
 				html += `<th ${cls} ${border} colspan="${cell.colspan}" rowspan="${cell.rowspan}">${cell.label}</th>`;
 			});
@@ -10960,7 +10973,7 @@ var reportViewModel = function (options) {
 						firstTotalColumn &&
 						firstTotalColumn.raw.endsWith("|" + cell.label);
 
-					let border = isLeafTotalCell ? 'style="border-left:2px solid;"' : '';
+					let border = `style="${cell.style}${isLeafTotalCell ? 'border-left:2px solid;' : ''}"`;
 					let cls = cell.group >= 0 ? `class="pivot-group-${cell.group}"` : '';
 
 					html += `<th ${cls} ${border} colspan="${cell.colspan}" rowspan="${cell.rowspan}">${cell.label}</th>`;
@@ -11003,6 +11016,7 @@ var reportViewModel = function (options) {
 
 					return {
 						raw: raw,
+						column: _.find(result.ReportData.Columns, function (c) { return c.ColumnName === raw; }),
 						label: label !== "" ? label : raw    
 					};
 				});
@@ -11084,9 +11098,12 @@ var reportViewModel = function (options) {
 			renderTable(result.ReportData.Rows, result.ReportData.Columns.length);
 			self._renderTableWatcher = ko.computed(function () {
 				_.forEach(result.ReportData.Columns, function (c) {
+					ko.unwrap(c.headerAlign); ko.unwrap(c.headerBackColor); ko.unwrap(c.headerFontColor); ko.unwrap(c.headerFontBold);
 					ko.unwrap(c.fieldAlign); ko.unwrap(c.backColor); ko.unwrap(c.fontColor); ko.unwrap(c.fontBold); ko.unwrap(c.fieldWidth);
 				});
 				self.rowAlign(); self.rowBorder(); self.rowBorderColor(); self.altRowBackColor(); self.altRowFontColor(); self.rowBackColor(); self.rowFontColor(); self.tableSettings();
+				self.headerStyle.backColor(); self.headerStyle.fontColor(); self.headerStyle.align(); self.headerStyle.bold();
+				self.activeDesign(); self.isModalOpen();
 				return {};
 			}).extend({ rateLimit: 50 });
 			self._renderTableWatcher.subscribe(function () {

@@ -1531,7 +1531,7 @@ namespace ReportBuilder.Web.Models
                                 cell.Style.Fill.PatternType = OfficeOpenXml.Style.ExcelFillStyle.Solid;
                                 cell.Style.Fill.BackgroundColor.SetColor(ColorTranslator.FromHtml(backColor));
                             }
-                            if (cond?.fontBold == true)
+                            if (cond?.fontBold == true || formatColumn.fontBold == true)
                                 cell.Style.Font.Bold = true;
                         }
                     }
@@ -4012,11 +4012,14 @@ namespace ReportBuilder.Web.Models
             return hit;
         }
 
+        private const string RelabelledField = "RelabelledField";
+
         public static ReportHeaderColumn GetColumnFormatting(DataColumn dc, List<ReportHeaderColumn> columns, ref string value)
         {
             var isCurrency = false;
             var isNumeric = dc.DataType.Name.StartsWith("Int") || dc.DataType.Name == "Double" || dc.DataType.Name == "Decimal";
-            var formatColumn = columns?.FirstOrDefault(x => x.fieldName == dc.ColumnName)
+            var fieldName = dc.ExtendedProperties[RelabelledField] as string ?? dc.ColumnName;
+            var formatColumn = columns?.FirstOrDefault(x => x.fieldName == fieldName)
                 ?? columns?.Where(x => !string.IsNullOrEmpty(x.fieldName) && dc.ColumnName.StartsWith(x.fieldName)).OrderByDescending(x => x.fieldName.Length).FirstOrDefault()
                 ?? new ReportHeaderColumn();
             string decimalFormat = new string('0', formatColumn.decimalPlacesDigit.GetValueOrDefault());
@@ -4243,6 +4246,7 @@ namespace ReportBuilder.Web.Models
                     }
                     else if (!string.IsNullOrWhiteSpace(col.fieldLabel) && target.ColumnName != col.fieldLabel)
                     {
+                        target.ExtendedProperties[RelabelledField] = col.fieldName;
                         target.ColumnName = GetUniqueColumnName(dt, col.fieldLabel);
                     }
                 }
