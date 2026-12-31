@@ -4278,7 +4278,10 @@ var reportViewModel = function (options) {
 			}
 
 			// Apply custom SQL fields
-			if (actions.customFields && actions.customFields.length > 0) {
+			if (actions.customFields && actions.customFields.length > 0 && !self.hasAdvancedCustomFields()) {
+				toastr.error('You do not have permission to create advanced Custom Fields');
+			}
+			else if (actions.customFields && actions.customFields.length > 0) {
 				_.forEach(actions.customFields, function (cf) {
 					try {
 
@@ -7381,6 +7384,8 @@ var reportViewModel = function (options) {
 	}
 
 	self.customSqlField = new sqlFieldModel({adminMode: self.adminMode()});
+	self.hasAdvancedCustomFields = ko.pureComputed(function () { return self.adminMode() || self.hasPermission('AdvancedCustomFields'); });
+	self.canUseAdvancedCustomFields = ko.pureComputed(function () { return !!ko.unwrap(self.appSettings.useSqlCustomField) && self.hasAdvancedCustomFields(); });
 
 	ko.computed(function () {
 		self.customSqlField.conditions();
@@ -7658,6 +7663,10 @@ var reportViewModel = function (options) {
 	var _formulaDateFormat = "";
 	var _originalFieldFormat = "";
 	self.editFormulaField = function (field, asCopy) {
+		if (field.formulaType === 'sql' && !self.hasAdvancedCustomFields()) {
+			toastr.error('You do not have permission to change advanced Custom Fields');
+			return;
+		}
 		var customSql = field.customSqlField;
 		if (field.sharedCustomFieldId() > 0 && asCopy === true) {
 			var shared = _.find(self.sharedCustomFields(), { id: field.sharedCustomFieldId() });

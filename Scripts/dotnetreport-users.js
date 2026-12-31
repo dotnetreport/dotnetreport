@@ -52,10 +52,10 @@ var usersAccessViewModel = function (options) {
 	self.userSource = ko.observable('code');
 	self.signinOpen = ko.observable(false);
 	self.signinTopic = ko.observable('app');
-	self.openSignin = function (t) { self.signinTopic(t); self.signinOpen(true); };
-	self.listsOpen = ko.observable(false);
-	self.listsTopic = ko.observable('code');
-	self.openLists = function (t) { self.listsTopic(t); self.listsOpen(true); };
+	self.openSignin = function (t) { self.signinTopic(t); self.signinOpen(true); };
+	self.listsOpen = ko.observable(false);
+	self.listsTopic = ko.observable('code');
+	self.openLists = function (t) { self.listsTopic(t); self.listsOpen(true); };
 	self.useListSource = function () { self.userSource(self.listsTopic()); self.saveUserSource(); };
 	self.savedUserSource = ko.observable('code');
 	self.clientIdLabel = ko.observable('Client Id');
@@ -66,7 +66,8 @@ var usersAccessViewModel = function (options) {
 		{ key: 'ManageHeaderFooter', title: 'Manage Headers & Footers', icon: 'fa-window-maximize', desc: 'Design the report headers and footers for their own Client Id.' },
 		{ key: 'ViewSql', title: 'View Report SQL', icon: 'fa-code', desc: 'See the SQL behind reports.' },
 		{ key: 'ManageUsers', title: 'Manage Users', icon: 'fa-users', desc: 'Add and edit Dotnet Report Managed users in their own Client Id, and only give them roles they have themselves.' },
-		{ key: 'ViewOnly', title: 'View Only', icon: 'fa-eye', restricts: true, desc: 'Can only view and run reports and dashboards, never add, edit or delete them. It overrides the permissions above, and these users can\'t use Admin Mode.' }
+		{ key: 'AdvancedCustomFields', title: 'Advanced Custom Fields', icon: 'fa-superscript', openText: 'Everyone', desc: 'Create and change Custom Fields in reports using Advanced Expression, when "Use SQL in Custom Field" is on in App Settings. Everyone can do this until it is given to a role or user.' },
+		{ key: 'ViewOnly', title: 'View Only', icon: 'fa-eye', restricts: true, openText: 'No one', desc: 'Can only view and run reports and dashboards, never add, edit or delete them. It overrides the permissions above, and these users can\'t use Admin Mode.' }
 	], function (d) {
 		return _.extend(d, { roles: ko.observableArray([]), users: ko.observableArray([]) });
 	});
@@ -428,7 +429,7 @@ var usersAccessViewModel = function (options) {
 		return match && match.text ? match.text : id;
 	};
 	// A collapsible list of roles or users for one permission, like the Manage Access window
-	var grantList = function (title, selected, choices, emptyText, label) {
+	var grantList = function (title, selected, choices, emptyText, label, other, openText) {
 		var g = {
 			title: title,
 			selected: selected,
@@ -437,13 +438,14 @@ var usersAccessViewModel = function (options) {
 			label: label
 		};
 		g.choices = ko.pureComputed(function () { return self.choicesWith(choices(), selected()); });
+		g.noneText = ko.pureComputed(function () { return other().length ? 'None' : openText || 'Admin Mode only'; });
 		g.toggle = function () { g.open(!g.open()); };
 		g.remove = function (value) { selected.remove(value); };
 		return g;
 	};
 	_.forEach(self.permissionRows, function (row) {
-		row.roleGrant = grantList('By Role', row.roles, self.roleChoices, 'No roles yet', self.roleLabel);
-		row.userGrant = grantList('By User', row.users, self.userChoices, 'No users yet', self.userLabel);
+		row.roleGrant = grantList('By Role', row.roles, self.roleChoices, 'No roles yet', self.roleLabel, row.users, row.openText);
+		row.userGrant = grantList('By User', row.users, self.userChoices, 'No users yet', self.userLabel, row.roles, row.openText);
 	});
 
 	// The shared select2 binding renders option text as html, so names typed by users are escaped here

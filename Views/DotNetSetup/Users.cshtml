@@ -105,7 +105,7 @@
                 <button type="button" class="ua-chip-x" title="Remove" data-bind="click: function () { $parent.remove($data); }"><i class="fa fa-times"></i></button>
             </span>
             <!-- /ko -->
-            <span class="text-muted small" data-bind="visible: selected().length === 0">Not given to anyone</span>
+            <span class="text-muted small" data-bind="visible: selected().length === 0, text: noneText"></span>
         </div>
         <!-- /ko -->
         <!-- ko if: open -->
@@ -478,7 +478,7 @@ settings.DataFilters = new { TenantId = user.TenantId };</pre>
                 <div class="ua-section-title">Permissions</div>
                 <p class="text-muted small">
                     Let roles or users do these without Admin Mode. They always stay within their own <span data-bind="text: clientIdLabel"></span>,
-                    and items shared with every <span data-bind="text: clientIdLabel"></span> stay admin only. Admin Mode works as before.
+                    and items shared with every <span data-bind="text: clientIdLabel"></span> stay admin only. Users in Admin Mode can always do these, unless they are View Only.
                 </p>
                 <div class="dr-table-detail mb-3" data-bind="foreach: permissionRows">
                     <div class="ua-perm" data-bind="css: { 'ua-perm-restrict': $data.restricts }">

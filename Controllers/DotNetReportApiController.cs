@@ -352,6 +352,7 @@ namespace ReportBuilder.Web.Controllers
                     {
                         var result = JsonConvert.DeserializeObject<UserPermissionsResult>(response.Content.ReadAsStringAsync().Result);
                         if (result?.permissions != null) permissions = result.permissions;
+                        if (result != null && result.supported == null) permissions = permissions.Append(DotNetReportPermissions.AdvancedCustomFields).Distinct().ToList();
                     }
                 }
             }
@@ -386,6 +387,7 @@ namespace ReportBuilder.Web.Controllers
         private class UserPermissionsResult
         {
             public List<string> permissions { get; set; }
+            public List<string> supported { get; set; }
         }
 
         private static string WithoutDataDrivenSql(string json)

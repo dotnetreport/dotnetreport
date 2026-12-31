@@ -467,6 +467,7 @@ namespace ReportBuilder.Web.Models
         public const string ManageHeaderFooter = "ManageHeaderFooter";
         public const string ViewSql = "ViewSql";
         public const string ManageUsers = "ManageUsers";
+        public const string AdvancedCustomFields = "AdvancedCustomFields";
         public const string ViewOnly = "ViewOnly"; // wins over every other grant and Admin Mode
 
         public static List<string> ApplyViewOnly(List<string> permissions)
