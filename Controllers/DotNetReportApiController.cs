@@ -287,7 +287,9 @@ namespace ReportBuilder.Web.Controllers
             "/ReportApi/SaveAccountRole",
             "/ReportApi/DeleteAccountRole",
             "/ReportApi/SaveDataDrivenQuery",
-            "/ReportApi/DeleteDataDrivenQuery"
+            "/ReportApi/DeleteDataDrivenQuery",
+            "/ReportApi/SaveSharedCustomField",
+            "/ReportApi/DeleteSharedCustomField"
         };
 
         // Admin Mode or the matching permission; the Api checks again

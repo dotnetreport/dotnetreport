@@ -2205,6 +2205,7 @@
                     <span class="fa fa-columns"></span>
                     <span data-bind="text: selectedFieldName()"></span>
                     <span data-bind="text: isFormulaField() ? '(' + fieldFormat() + ')' : ''"></span>
+                    <span class="badge bg-info text-dark" title="Shared Custom Field" data-bind="visible: ko.unwrap($data.sharedCustomFieldId) > 0">Shared</span>
                     <span data-bind="visible: !$parent.isFieldValidForYAxis($index(), fieldType || fieldFormat(), selectedAggregate()) && $parent.ReportType() !='Treemap' && $parent.isChart()">
                         <span class="badge bg-danger" data-bind="visible: !groupInGraph()">Will not show in <span data-bind="text: $parent.ReportType"></span>Chart</span>
                     </span>
@@ -2739,24 +2740,22 @@
 
 <script type="text/html" id="custom-field-designer">
     <div>
-        <div class="row">
-            <div class="col-md-12" data-bind="visible: isFormulaField()">
-                <div class="alert alert-info">
-                    You are now creating a Customized Field. Please select the fields you want to use in the calculation, then choose the operations you want to perform, and click "Save" to add your Custom field.
-                </div>
-            </div>
+        <!-- ko if: canChooseCustomField -->
+        <div class="btn-group btn-group-toggle mb-3" role="group" aria-label="Custom Field type">
+            <label class="btn btn-sm btn-light" data-bind="css: { active: customFieldView() == 'available' }">
+                <input type="radio" value="available" data-bind="checked: customFieldView"> Available Custom Fields
+            </label>
+            <label class="btn btn-sm btn-light" data-bind="css: { active: customFieldView() == 'new' }">
+                <input type="radio" value="new" data-bind="checked: customFieldView"> Build a New One
+            </label>
         </div>
-        <div class="row">
-            <div class="col-sm-6 small">
-                Setup your Formula for calculating this Field
-            </div>
-            <div class="col-sm-6 right-align" data-bind="visible: formulaType()=='build'">
-                <a href="#" class="btn btn-secondary btn-sm" data-bind="click: addFormulaParentheses">Add ( )</a>
-                <a href="#" class="btn btn-secondary btn-sm" title="Add Today" data-bind="visible: formulaOnlyHasDateFields() || formulaFields().length == 0, click: addFormulaDateToday">Add Today</a>
-                <a href="#" class="btn btn-secondary btn-sm" title="Add a Constant Value" data-bind="click: addFormulaConstantValue">Add Value</a>
-                <a href="#" class="btn btn-secondary btn-sm" data-bind="click: clearFormulaField">Clear</a>
-            </div>
-        </div>
+        <!-- /ko -->
+        <!-- ko if: customFieldView() == 'available' -->
+        <p class="text-muted small mb-2">Pick from available custom fields to add to this report.</p>
+        <select class="form-select" aria-label="Available Custom Fields" data-bind="options: sharedCustomFields, optionsText: 'name', optionsValue: 'id', optionsCaption: '', select2: sharedCustomFieldPicker, value: selectedSharedCustomField"></select>
+        <!-- /ko -->
+        <div data-bind="visible: customFieldView() == 'new'">
+        <p class="text-muted small mb-3" data-bind="text: formulaType() == 'sql' ? 'Name your field, write its expression, then click Save.' : 'Name your field, search for the fields to calculate with, then click Save.'"></p>
         <div class="form-group-row" data-bind="if: formulaOnlyHasDateFields">
             <div class="col-sm-12">
                 <div class="alert alert-info">
@@ -2792,7 +2791,7 @@
         <div class="form-group row" data-bind="visible: formulaDataFormat() == 'Decimal' || formulaDataFormat() == 'Currency'">
             <label class="col-sm-2 control-label">Round to Decimal Places</label>
             <div class="col-sm-10">
-                <input type="number" class="form-control" data-bind="value: formulaDecimalPlaces" placeholder="Choose Decimal places (leave blank to not use rounding)" title="Choose Decimal places (leave blank to not use rounding)" />
+                <input type="number" class="form-control form-control-sm" data-bind="value: formulaDecimalPlaces" placeholder="Choose Decimal places (leave blank to not use rounding)" title="Choose Decimal places (leave blank to not use rounding)" />
             </div>
         </div>
         <div class="form-group row" data-bind="visible: appSettings.useSqlCustomField">
@@ -2808,7 +2807,16 @@
         <div class="form-group row" data-bind="if: formulaType()=='build'">
             <label class="col-sm-2 control-label">Field Formula</label>
             <div class="col-sm-10">
-                <div class="text-muted small" data-bind="visible: formulaFields().length == 0">Pick fields to build calculation</div>
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    <div class="dr-tables-search flex-grow-1">
+                        <i class="fa fa-search"></i>
+                        <input type="text" class="form-control form-control-sm" autocomplete="off" aria-label="Search for a field to add" placeholder="Search for a field to add..." data-bind="fieldSearch: { textQuery: textQuery, onPick: addFormulaFieldById }">
+                    </div>
+                    <button type="button" class="btn btn-light border btn-sm" title="Put parentheses around the calculation" data-bind="click: addFormulaParentheses">Add ( )</button>
+                    <button type="button" class="btn btn-light border btn-sm" title="Add Today" data-bind="visible: formulaOnlyHasDateFields() || formulaFields().length == 0, click: addFormulaDateToday">Add Today</button>
+                    <button type="button" class="btn btn-light border btn-sm" title="Add a Constant Value" data-bind="click: addFormulaConstantValue">Add Value</button>
+                    <button type="button" class="btn btn-light border btn-sm" data-bind="click: clearFormulaField">Clear</button>
+                </div>
                 <div class="d-flex align-items-center flex-wrap" data-bind="foreach: formulaFields">
                     <h3 class="me-3" data-bind="visible: setupFormula.isParenthesesStart" style="margin-top: 0;">(</h3>
                     <div data-bind="if: !setupFormula.isParenthesesStart() && !setupFormula.isParenthesesEnd()" class="list-group me-3">
@@ -2846,95 +2854,100 @@
                 <div class="col-md-12">
 
                     <div class="mb-3">
-                        <label class="form-label">Select Data Operation:</label>
-                        <select class="form-select" data-bind="select2: {
-                            dropdownParent: $root.activeDesign() ? $('#choose-data-design') : $('#choose-data-card'),
-                            placeholder: 'Select Function...',
-                            data: availableFunctionsGrouped(),
-                            templateResult: templateResult
-                        }, value: selectedSqlFunction"></select>
+                        <label class="form-label d-block">Data Operation</label>
+                        <div class="btn-group btn-group-toggle flex-wrap" role="group" aria-label="Data Operation type" data-bind="foreach: operationGroups">
+                            <label class="btn btn-sm btn-light" data-bind="css: { active: $parent.operationGroup() == $data }">
+                                <input type="radio" data-bind="checkedValue: $data, checked: $parent.operationGroup"> <span data-bind="text: $data"></span>
+                            </label>
+                        </div>
+                        <div class="dr-ops-list" data-bind="foreach: groupOperations, visible: groupOperations().length">
+                            <button type="button" class="dr-op" data-bind="click: $parent.chooseOperation, css: { active: $parent.operation() === $data }, attr: { title: description, 'aria-pressed': $parent.operation() === $data ? 'true' : 'false' }">
+                                <span data-bind="text: name"></span>
+                                <small data-bind="text: tag, visible: tag"></small>
+                            </button>
+                        </div>
+                        <p class="text-muted small mb-0 mt-2" data-bind="text: operationDescription, visible: operationDescription"></p>
                     </div>
 
-                    <div class="mb-3" data-bind="hidden: isConditionalFunction() || selectedSqlFunction() == 'Other'">
-                        <label class="form-label">Select the Data Field to use:</label>
-                        <select class="form-select"
-                                data-bind="select2: {
-                                    dropdownParent: $root.activeDesign() ? $('#choose-data-design') : $('#choose-data-card'),
-                                    placeholder: 'Search Field...',
-                                    ajax: {
-                                        url: $parent.textQuery.searchFields.url,
-                                        dataType: 'json',
-                                        data: $parent.textQuery.searchFields.query,
-                                        processResults: $parent.textQuery.searchFields.processResults,
-                                        headers: $parent.textQuery.searchFields.headers
-                                    },
-                                    minimumInputLength: 2,
-                                    allowClear: true
-                                }, select2Text: selectedField,select2TableId:selectedFieldTableId"></select>
-                        <div data-bind="with: selectedField" class="small">
-                                Selected: <span class="highlight" data-bind="text: $data"></span>
+                    <!-- ko if: operationReady -->
+                    <div class="mb-3" data-bind="visible: layout() == 'field'">
+                        <label class="form-label">Data Field</label>
+                        <!-- ko if: selectedField -->
+                        <div class="d-flex align-items-center justify-content-between border rounded px-2 py-1">
+                            <span class="text-break" data-bind="text: selectedField"></span>
+                            <button type="button" class="btn btn-sm text-muted" title="Choose a different field" data-bind="click: clearSelectedField"><i class="fa fa-times"></i></button>
+                        </div>
+                        <!-- /ko -->
+                        <!-- ko ifnot: selectedField -->
+                        <div class="dr-tables-search w-100" style="max-width: none;">
+                            <i class="fa fa-search"></i>
+                            <input type="text" class="form-control form-control-sm" autocomplete="off" aria-label="Search for a field" placeholder="Search for a field..." data-bind="fieldSearch: { textQuery: $parent.textQuery, onPick: pickField }, css: { 'is-invalid': showErrors() && fieldMissing() }">
+                        </div>
+                        <!-- /ko -->
+                    </div>
+
+                    <div class="row" data-bind="foreach: operationInputs">
+                        <div class="col-sm-6 mb-3">
+                            <label class="form-label" data-bind="text: label"></label>
+                            <!-- ko if: hint -->
+                            <p class="hint-input mb-1" contenteditable="true" role="textbox" data-bind="hintText: value, css: { 'dr-hint-invalid': $parent.showErrors() && $parent.inputMissing($data) }, attr: { placeholder: placeholder, 'aria-label': label }"></p>
+                            <small class="text-muted">Enter a value or type a column name to pick a field. Enclose text values in single quotes ('').</small>
+                            <!-- /ko -->
+                            <!-- ko ifnot: hint -->
+                            <input type="text" class="form-control form-control-sm" autocomplete="off" data-bind="textInput: value, css: { 'is-invalid': $parent.showErrors() && $parent.inputMissing($data) }, attr: { placeholder: placeholder, 'aria-label': label }" />
+                            <div class="invalid-feedback">This value is required.</div>
+                            <!-- /ko -->
                         </div>
                     </div>
 
-                    <div class="mb-3" data-bind="if: requiresValue">
-                        <label for="inputValue" class="form-label">Provide the relevant value to use:</label>
-                        <input type="text" id="inputValue" class="form-control" data-bind="value: inputValue" required />
-                    </div>
-
-                    <div class="mb-3" data-bind="visible: selectedSqlFunction() == 'Other'">
-                        <label for="custom-sql" class="form-label">Custom SQL Expression:</label>
+                    <div class="mb-3" data-bind="visible: layout() == 'sql'">
+                        <label class="form-label">Custom SQL Expression:</label>
                         <p class="text-muted">
                             Build your custom SQL Expression below by selecting data fields, adding calculations or using SQL keywords as needed. For string values, remember to enclose them in single quotes ('')
                         </p>
-                        <p id="custom-sql" class="hint-input" contenteditable="true" placeholder="Write your custom SQL"></p>
+                        <p class="hint-input dr-sql dr-hint-lines" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Custom SQL Expression" placeholder="Write your custom SQL" data-bind="hintText: expression"></p>
                     </div>
                     <div data-bind="visible: isConditionalFunction">
                         <p class="text-muted">
-                            Build your conditional logic below by selecting data fields, adding calculations and defining conditions as needed, and provide corresponding results. For string values, remember to enclose them in single quotes ('')
+                            Type a table or column name to pick a field, or enter a value. Enclose text values in single quotes ('').
                         </p>
-                        <div class="input-group mb-3">
-                            <div class="flex-grow-1">
-                                <p class="hint-input" id="condition-field" contenteditable="true" placeholder="Field to compare" title="Field to compare"></p>
-                            </div>
-
-                            <div class="mx-2" style="width: 120px;">
-                                <select class="form-select form-select-sm" data-bind="options: availableOperators, value: selectedOperator"></select>
-                            </div>
-
-                            <div class="flex-grow-1">
-                                <p class="hint-input" id="condition-value" contenteditable="true" placeholder="Value to compare" title="Value to compare"></p>
-                            </div>
-
-                            <span class="input-group-text" style="max-height: 32px;">THEN</span>
-
-                            <div class="flex-grow-1">
-                                <p class="hint-input" id="condition-result" contenteditable="true" placeholder="Condition Result" title="Condition Result"></p>
+                        <!-- ko foreach: shownConditions -->
+                        <div class="dr-condition">
+                            <span class="dr-condition-label" data-bind="text: $parent.layout() == 'conditions' ? 'When' : $parent.layout() == 'compare' ? 'Field' : $index() ? 'Then' : 'First'"></span>
+                            <p class="hint-input" contenteditable="true" role="textbox" aria-label="Field to compare" placeholder="Field to compare" data-bind="attr: { placeholder: $parent.layout() == 'values' ? 'Field or value' : 'Field to compare' }, hintText: field, css: { 'dr-hint-invalid': $parent.conditionInvalid($data, field()) }"></p>
+                            <!-- ko if: $parent.layout() == 'conditions' -->
+                            <select class="form-select form-select-sm" aria-label="Operator" data-bind="options: $parent.availableOperators, value: operator"></select>
+                            <!-- /ko -->
+                            <span class="dr-condition-label" data-bind="visible: $parent.layout() == 'compare'">Equals</span>
+                            <p class="hint-input" contenteditable="true" role="textbox" aria-label="Value to compare" placeholder="Value to compare" data-bind="visible: $parent.layout() != 'values', hintText: value, css: { 'dr-hint-invalid': $parent.conditionInvalid($data, value()) }"></p>
+                            <button type="button" class="btn btn-sm text-muted" title="Remove this value" data-bind="click: $parent.removeCondition, visible: $parent.layout() == 'values' && $parent.conditions().length > 1"><i class="fa fa-trash"></i></button>
+                            <div class="dr-condition-part" data-bind="visible: $parent.layout() == 'conditions'">
+                            <span class="dr-condition-label">Then</span>
+                            <p class="hint-input" contenteditable="true" role="textbox" aria-label="Condition Result" placeholder="Result" data-bind="hintText: result, css: { 'dr-hint-invalid': $parent.conditionInvalid($data, result()) }"></p>
+                            <button type="button" class="btn btn-sm text-muted" title="Remove this condition" data-bind="click: $parent.removeCondition, visible: $parent.conditions().length > 1"><i class="fa fa-trash"></i></button>
                             </div>
                         </div>
-                        <button class="btn btn-outline-primary" data-bind="click: addOrUpdateCondition,text: editingCondition() ? 'Update Condition' : 'Add Condition'"></button>
-                        <ul class="list-group mt-3" data-bind="foreach: conditions">
-                            <li class="list-group-item d-flex justify-content-between align-items-center">
-                                <span data-bind="text: conditionDisplay"></span>
-                                <button class="btn btn-sm btn-secondary me-1" data-bind="click: $parent.editCondition">Edit</button>
-                                <button class="btn btn-sm btn-danger" data-bind="click: $parent.removeCondition">Remove</button>
-                            </li>
-                        </ul>
-
-                        <div class="input-group mb-3" style="padding-top: 5px;">
-                            <span class="input-group-text" style="max-height: 32px;">ELSE</span>
-                            <div class="flex-grow-1">
-                                <p class="hint-input" id="condition-else" contenteditable="true" placeholder="Default Result" title="Default Result"></p>
-                            </div>
+                        <!-- /ko -->
+                        <button type="button" class="btn btn-sm btn-light border mb-2" data-bind="click: addCondition, visible: layout() != 'compare'"><i class="fa fa-plus"></i> <span data-bind="text: layout() == 'values' ? 'Add Another Value' : 'Add Another Condition'"></span></button>
+                        <div class="dr-condition" data-bind="visible: layout() != 'compare'">
+                            <span class="dr-condition-label">Else</span>
+                            <p class="hint-input" contenteditable="true" role="textbox" aria-label="Default Result" data-bind="attr: { placeholder: layout() == 'values' ? 'Value when all are empty (optional)' : 'Result when no condition matches (optional)' }, hintText: elseCase"></p>
                         </div>
                     </div>
+                    <details class="dr-op-sql" data-bind="visible: sqlPreview">
+                        <summary>View SQL</summary>
+                        <code class="dr-sql" data-bind="text: sqlPreview"></code>
+                    </details>
+                    <!-- /ko -->
 
                 </div>
             </div>
         </div>
 
+        </div>
         <div class="col-md-12">
             <hr />
-            <a href="#" class="btn btn-primary btn-sm" title="Save Custom Formula Field" data-bind="click: saveFormulaField, visible: isFormulaField">Save</a>
+            <a href="#" class="btn btn-primary btn-sm" title="Save Custom Formula Field" data-bind="click: saveFormulaField, visible: isFormulaField() && customFieldView() == 'new'">Save</a>
             <a href="#" class="btn btn-sm" title="Custom Field using Formula" data-bind="click: cancelFormulaField, text: isFormulaField()? 'Cancel': 'Customize', css: {'btn-primary': !isFormulaField(), 'btn-danger': isFormulaField}"></a>
         </div>
     </div>

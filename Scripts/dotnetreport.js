@@ -4309,28 +4309,19 @@ var reportViewModel = function (options) {
 
 						// Set conditions for conditional functions
 						if (cf.conditions && cf.conditions.length > 0) {
-							var conditions = cf.conditions.map(function (c) {
-								return {
-									field: c.field || '',
-									operator: c.operator || '=',
-									value: c.value || '',
-									result: c.result || '',
-									conditionDisplay: (c.field || '') + ' ' + (c.operator || '=') + ' ' + (c.value || '') + ' THEN ' + (c.result || '')
-								};
-							});
-							sqlField.conditions(conditions);
+							sqlField.conditions(cf.conditions.map(sqlField.newCondition));
 						}
 
 						// Set else case
 						if (cf.elseCase) {
-							$('[id="condition-else"]').text(cf.elseCase);
+							sqlField.elseCase(cf.elseCase);
 						}
 
 						// For "Other" (raw SQL), set the custom SQL directly
 						if (cf.sqlFunction === 'Other' && cf.customSQL) {
 							sqlField.customSQL(cf.customSQL);
 							sqlField.fieldSql(cf.customSQL);
-							$('[id="custom-sql"]').text(cf.customSQL); // the editor can be on the page more than once
+							sqlField.expression(cf.customSQL);
 						}
 
 						// Generate the SQL and create the field
@@ -4981,6 +4972,24 @@ var reportViewModel = function (options) {
 		options.reportWizard.modal('show');
 	}
 
+	self.addFormulaFieldById = function (fieldId) {
+		return ajaxcall({
+			url: options.apiUrl,
+			data: {
+				method: "/ReportApi/GetFieldsByIds",
+				model: JSON.stringify({ fieldIds: fieldId })
+			}
+		}).done(function (result) {
+			if (result.d) result = result.d;
+			var joinIds = self.joinIds();
+			if (joinIds && joinIds.size > 0 && result[0].tableId && !joinIds.has(result[0].tableId)) {
+				toastr.error(_.escape('Cannot use table as joins do not exist ' + result[0].tableName + ' > ' + result[0].fieldName));
+				return;
+			}
+			self.formulaFields.push(self.setupField(result[0]));
+		});
+	};
+
 	self.textQuery.searchFields.selectedOption.subscribe(function (newValue) {
 		if (newValue) {
 			ajaxcall({
@@ -5571,10 +5580,20 @@ var reportViewModel = function (options) {
 					//report.SaveReport(false);
 					return;
 				}
-				self.ReportMode("start");
-				self.clearReport();
+				self.discardReport();
 			}
 		});
+	};
+
+	self._discards = 0;
+	self.discardReport = function () {
+		self._discards++;
+		clearTimeout(self._reportChangedTimer);
+		self._reportChangedTimer = null;
+		self.activeDesignRunning = false;
+		self.isDirty(false);
+		self.ReportMode("start");
+		self.clearReport();
 	};
 
 	self.setupActiveDesignCheck = function () {
@@ -5635,16 +5654,14 @@ var reportViewModel = function (options) {
 	self.onModalCloseClicked = function () {
 		if (options.reportWizard == null) return;
 		var wasActiveDesign = self.activeDesign();
-		if (self.ReportMode() != 'dashboard' && self.ReportMode() != 'execute' && self.ReportMode() != 'design') {
-			if (self.isDirty()) {
+		var viewing = self.ReportMode() == 'execute' || self.ReportMode() == 'design';
+		if (self.ReportMode() != 'dashboard' && (!viewing || !self.ReportID())) {
+			if (!self.isDirty()) {
+				if (viewing) self.discardReport();
+			} else {
 				bootbox.confirm("You have unsaved changes. Do you want to discard them?", function (result) {
 					if (result) {
-						self.isDirty(false);
-						if (self.ReportMode() == 'dashboard') {
-							return;
-						}
-						self.ReportMode("start");
-						self.clearReport();
+						self.discardReport();
 					} else {
 						self.activeDesign(wasActiveDesign);
 						options.reportWizard.modal('show');
@@ -7362,17 +7379,11 @@ var reportViewModel = function (options) {
 
 	self.customSqlField = new sqlFieldModel({adminMode: self.adminMode()});
 
-	self.customSqlField.isConditionalFunction.subscribe(function (value) {
-		if (value) {
-			self.textQuery.setupHints();
-		}
-	});
-
-	self.customSqlField.selectedSqlFunction.subscribe(function (value) {
-		if (value == 'Other') {
-			setTimeout(function () {
-				self.textQuery.setupHints();				
-			}, 500);
+	ko.computed(function () {
+		self.customSqlField.conditions();
+		self.customSqlField.layout();
+		if (self.customSqlField.usesHints() && self.customSqlField.operationReady()) {
+			setTimeout(function () { self.textQuery.setupHints(); }, 0);
 		}
 	});
 
@@ -7442,6 +7453,67 @@ var reportViewModel = function (options) {
 		field.fieldAggregateWithDrilldown = field.fieldAggregate.concat('Only in Detail').concat('Group in Detail').concat('Pivot').concat('Max').concat('Csv');
 		self.additionalAggregateOptions(field, field.fieldFormat());
 		if (field.aggregateVersion) field.aggregateVersion(field.aggregateVersion() + 1);
+	};
+
+	self.sharedCustomFields = ko.observableArray([]);
+	self.selectedSharedCustomField = ko.observable();
+	self.sharedCustomFieldPicker = {
+		placeholder: 'Search for a Custom Field...',
+		matcher: function (params, option) {
+			var shared = _.find(self.sharedCustomFields(), { id: parseInt(option.id) });
+			var text = shared ? (shared.name + ' ' + (shared.description || '')).toLowerCase() : '';
+			return _.every(_.trim(params.term).toLowerCase().split(/\s+/), function (word) { return text.indexOf(word) >= 0; }) ? option : null;
+		},
+		templateResult: function (option) {
+			var shared = _.find(self.sharedCustomFields(), { id: parseInt(option.id) });
+			if (!shared) return $('<span></span>').text(option.text || '');
+			var row = $('<div><div class="d-flex align-items-center gap-2"><span></span><span class="dr-tag dr-tag-type"></span></div></div>');
+			row.find('span').first().text(shared.name).next().text(shared.dataFormat || 'String');
+			if (shared.description) $('<div class="small text-muted"></div>').text(shared.description).appendTo(row);
+			return row;
+		},
+		templateSelection: function (option) { return $('<span></span>').text(option.text || ''); }
+	};
+	self.selectedSharedCustomField.subscribe(function (id) {
+		var shared = id && _.find(self.sharedCustomFields(), { id: id });
+		if (shared) self.addSharedCustomField(shared);
+	});
+	self.customFieldChoice = ko.observable(null);
+	self.canChooseCustomField = ko.pureComputed(function () {
+		return !self.currentFormulaField() && !!ko.unwrap(self.appSettings.useSqlCustomField) && self.sharedCustomFields().length > 0;
+	});
+	self.customFieldView = ko.pureComputed({
+		read: function () { return self.canChooseCustomField() ? self.customFieldChoice() || 'available' : 'new'; },
+		write: function (view) { self.customFieldChoice(view); }
+	});
+	self.formulaFields.subscribe(function (items) { if (items && items.length) self.customFieldChoice('new'); });
+	self.formulaFieldLabel.subscribe(function (label) { if (label) self.customFieldChoice('new'); });
+	self.loadSharedCustomFields = function () {
+		return ajaxcall({
+			url: options.apiUrl,
+			data: { method: "/ReportApi/GetSharedCustomFields", model: JSON.stringify({ adminMode: self.adminMode() }) },
+			noBlocking: true
+		}).done(function (result) {
+			if (result.d) result = result.d;
+			if (result.result) result = result.result;
+			self.sharedCustomFields(result.fields || []);
+		});
+	};
+	self.isFormulaField.subscribe(function (on) {
+		self.customFieldChoice(null);
+		self.selectedSharedCustomField(null);
+		if (on && ko.unwrap(self.appSettings.useSqlCustomField)) self.loadSharedCustomFields();
+	});
+	self.addSharedCustomField = function (shared) {
+		var field = self.getEmptyFormulaField();
+		field.fieldName = shared.name;
+		field.fieldFormat = shared.dataFormat || 'String';
+		field.decimalPlaces = shared.decimalPlaces;
+		field.formulaItems = [];
+		field.fieldSettings = _.assign({}, JSON.parse(shared.fieldSettings || '{}'), { sharedCustomFieldId: shared.id, sharedFormat: field.fieldFormat + '|' + _.toString(shared.decimalPlaces) });
+		setFieldFilters(field);
+		self.SelectedFields.push(self.setupField(field));
+		self.isFormulaField(false);
 	};
 
 	self.getEmptyFormulaField = function () {
@@ -7582,7 +7654,24 @@ var reportViewModel = function (options) {
 
 	var _formulaDateFormat = "";
 	var _originalFieldFormat = "";
-	self.editFormulaField = function (field) {
+	self.editFormulaField = function (field, asCopy) {
+		var customSql = field.customSqlField;
+		if (field.sharedCustomFieldId() > 0 && asCopy === true) {
+			var shared = _.find(self.sharedCustomFields(), { id: field.sharedCustomFieldId() });
+			if (shared) customSql = JSON.parse(shared.fieldSettings || '{}').customSqlField || customSql;
+		}
+		else if (field.sharedCustomFieldId() > 0) {
+			bootbox.confirm({
+				title: 'Shared Custom Field',
+				message: 'This Custom Field is shared across reports and cannot be edited here. Would you like to create a copy for this report?',
+				buttons: { cancel: { label: 'Cancel' }, confirm: { label: 'Create Copy' } },
+				callback: function (ok) {
+					if (!ok) return;
+					self.loadSharedCustomFields().done(function () { self.editFormulaField(field, true); });
+				}
+			});
+			return;
+		}
 		if (field.fieldSettings && field.fieldSettings.functionConfig && Object.keys(field.fieldSettings.functionConfig).length > 0) {
 			self.designFunctionField();
 			self.functionExpression(field.fieldSettings.functionConfig.input || '');
@@ -7629,7 +7718,7 @@ var reportViewModel = function (options) {
 		}
 
 		if (self.formulaType() == 'sql') {
-			self.customSqlField.fromJs(field.customSqlField);
+			self.customSqlField.fromJs(customSql);
 		}
 		const index = self.SelectedFields.indexOf(field);
 		self._editIndex = index;
@@ -7651,6 +7740,19 @@ var reportViewModel = function (options) {
 		}
 
 		if (self.formulaType() == 'sql') {
+			if (!self.customSqlField.operationReady()) {
+				toastr.error('Please select a Data Operation for the Custom Field');
+				return;
+			}
+			if (!self.customSqlField.validateConditions()) {
+				toastr.error(self.customSqlField.layout() === 'conditions' ? 'Please complete each condition for the Custom Field' : 'Please complete the values for the Custom Field');
+				return;
+			}
+			if (self.customSqlField.fieldMissing() || self.customSqlField.valueMissing()) {
+				self.customSqlField.showErrors(true);
+				toastr.error(self.customSqlField.fieldMissing() ? 'Please select the Data Field to use' : 'Please provide the value to use');
+				return;
+			}
 			var sql = self.customSqlField.generateSQL();
 			if (!sql) {
 				toastr.error('Please build an expression for the Custom Field');
@@ -7710,6 +7812,7 @@ var reportViewModel = function (options) {
 			});
 			field.formulaItems = ko.observableArray(formulaItems);
 			field.customSqlField = self.formulaType() == 'sql' ? self.customSqlField.toJSON() : {}; 
+			field.sharedCustomFieldId(0);
 			setFieldFilters(field);
 			self.SelectedFields.valueHasMutated();
 			self.currentFormulaField(null);
@@ -7739,6 +7842,8 @@ var reportViewModel = function (options) {
 			formulaType: copyfield.formulaType,
 			functionConfig: copyfield.functionConfig,
 			customSqlField: copyfield.customSqlField,
+			sharedCustomFieldId: ko.unwrap(copyfield.sharedCustomFieldId),
+			sharedFormat: copyfield.sharedFormat,
 			outerGroup: copyfield.outerGroup,
 			totalRowAggregate: copyfield.totalRowAggregate
 		};
@@ -8883,6 +8988,8 @@ var reportViewModel = function (options) {
 						formulaType: x.formulaType,
 						functionConfig: x.functionConfig,
 						customSqlField: x.customSqlField,
+						sharedCustomFieldId: ko.unwrap(x.sharedCustomFieldId) || undefined,
+						sharedFormat: ko.unwrap(x.sharedCustomFieldId) ? x.sharedFormat : undefined,
 						outerGroup: x.outerGroup(),
 						outerGroupShowLabel: x.outerGroupShowLabel ? x.outerGroupShowLabel() : true,
 						groupSlicer: x.groupSlicer ? x.groupSlicer() : false,
@@ -9126,6 +9233,7 @@ var reportViewModel = function (options) {
 				var listReloaded = false;
 				var _result = null;
 				var isAutoRun = (self.activeDesign() && skipValidation) || dashboardRun;
+				var discards = self._discards;
 				var _saveReport = self.canSaveCurrentReport() && !isComparison && previewOnly !== true && (saveOnly || (!isAutoRun && !skipValidation)) ? (saveOnly || self.SaveReport()) : false;
 				var seriesCount = self.AdditionalSeries().length;
 				self.allSqlQueries('');
@@ -9274,6 +9382,7 @@ var reportViewModel = function (options) {
 						options.reportWizard.modal('hide');						
 					}
 
+					if (discards !== self._discards) return;
 					if (isExecuteReportQuery === false) {
 						if (self.ReportMode().indexOf('export-' ) == 0) {
 							if (self._reportChangedTimer) {
@@ -13351,6 +13460,8 @@ var reportViewModel = function (options) {
 		e.drillDataFormat = ko.observable(e.fieldSettings.drillDataFormat || '');
 		e.seriesType = ko.observable(e.fieldSettings.seriesType || 'bars');
 		e.formulaType = e.fieldSettings.formulaType || 'build';
+		e.sharedCustomFieldId = ko.observable(e.fieldSettings.sharedCustomFieldId || 0);
+		e.sharedFormat = e.fieldSettings.sharedFormat;
 		e.fieldAlign = ko.observable(e.fieldAlign);
 		e.fontColor = ko.observable(e.fontColor);
 		e.backColor = ko.observable(e.backColor);
@@ -15299,104 +15410,142 @@ var sqlFieldModel = function (options) {
 	var self = this;
 	options = options || {};
 
-	self.availableFields = ko.observableArray();
-	var availableFunctions = [
-		{
-			text: 'Conditional Functions',
-			children: [
-				{ id: 'IIF', text: 'IIF (Conditional)', description: 'Return a value based on a condition.' },
-				{ id: 'CASE', text: 'CASE (Multiple Conditions)', description: 'Handle multiple conditions with corresponding results.' },
-				{ id: 'COALESCE', text: 'COALESCE (First Non-Null)', description: 'Return the first non-null value from a list.' },
-				{ id: 'NULLIF', text: 'NULLIF (Compare and Return Null)', description: 'Return NULL if two values are equal.' },
-				{ id: 'ISNULL', text: 'ISNULL (Replace Null)', description: 'Replace a NULL value with a specified replacement.' }
-			]
-		},
-		{
-			text: 'String Functions',
-			children: [
-				{ id: 'LEFT', text: 'LEFT (Extract Left)', description: 'Extract a specified number of characters from the left of a string.' },
-				{ id: 'RIGHT', text: 'RIGHT (Extract Right)', description: 'Extract a specified number of characters from the right of a string.' },
-				{ id: 'UPPER', text: 'UPPER (Convert to Uppercase)', description: 'Convert text to uppercase.' },
-				{ id: 'LOWER', text: 'LOWER (Convert to Lowercase)', description: 'Convert text to lowercase.' },
-				{ id: 'TRIM', text: 'TRIM (Remove Spaces)', description: 'Remove leading and trailing spaces from a string.' },
-				{ id: 'SUBSTRING', text: 'SUBSTRING (Extract Substring)', description: 'Extract a substring from a string.' },
-				{ id: 'LENGTH', text: 'LENGTH (String Length)', description: 'Get the length of a string.' },
-				{ id: 'REPLACE', text: 'REPLACE (Replace Substring)', description: 'Replace all occurrences of a substring within a string.' }
-			]
-		},
-		{
-			text: 'Mathematical Functions',
-			children: [
-				{ id: 'ABS', text: 'ABS (Absolute Value)', description: 'Return the absolute (positive) value of a number.' },
-				{ id: 'ROUND', text: 'ROUND (Round Number)', description: 'Round a number to a specified number of decimal places.' },
-				{ id: 'CEIL', text: 'CEIL (Round Up)', description: 'Round a number up to the nearest integer.' },
-				{ id: 'FLOOR', text: 'FLOOR (Round Down)', description: 'Round a number down to the nearest integer.' },
-				{ id: 'MOD', text: 'MOD (Modulo)', description: 'Return the remainder of a division operation.' }
-			]
-		},
-		{
-			text: 'Date Functions',
-			children: [
-				{ id: 'YEAR', text: 'YEAR (Extract Year)', description: 'Extract the year from a date.' },
-				{ id: 'MONTH', text: 'MONTH (Extract Month)', description: 'Extract the month from a date.' },
-				{ id: 'DAY', text: 'DAY (Extract Day)', description: 'Extract the day from a date.' }
-			]
-		},
-		{
-			text: 'Other',
-			children: [
-				{ id: 'Other', text: 'Other (Custom SQL)', description: 'Manually enter a custom SQL expression.' }
-			]
-		}		
-	]
-	self.getActiveSelector = function () {
-		var isLiveMode = $('.live-preview-area').is(':visible') &&
-			!$('.live-preview-area').hasClass('d-none');
-		return isLiveMode ? '.live-preview-area ' : '#customFieldSection ';
+	var countInput = { label: 'Number of Characters', placeholder: 'e.g. 5' };
+	var operations = [
+		{ id: 'CASE', group: 'Logic', name: 'If / Then', layout: 'conditions', description: 'Return a value based on one or more conditions.' },
+		{ id: 'COALESCE', group: 'Logic', name: 'First Available Value', layout: 'values', description: 'Return the first value that is not empty.' },
+		{ id: 'ISNULL', group: 'Logic', name: 'Replace Empty Values', layout: 'field', hint: true, inputs: [{ label: 'Value to Use When Empty', placeholder: 'e.g. 0' }], description: 'Use another value when the field is empty.' },
+		{ id: 'NULLIF', group: 'Logic', name: 'Empty When Equal', layout: 'compare', description: 'Return an empty value when the field equals a value.' },
+		{ id: 'LEFT', group: 'Text', name: 'First Characters', layout: 'field', inputs: [countInput], description: 'Return characters from the start of the text.' },
+		{ id: 'RIGHT', group: 'Text', name: 'Last Characters', layout: 'field', inputs: [countInput], description: 'Return characters from the end of the text.' },
+		{ id: 'SUBSTRING', group: 'Text', name: 'Part of Text', layout: 'field', inputs: [{ label: 'Start Position', placeholder: 'e.g. 1' }, countInput], description: 'Return characters from the middle of the text.' },
+		{ id: 'REPLACE', group: 'Text', name: 'Replace Text', layout: 'field', inputs: [{ label: 'Text to Find', placeholder: 'e.g. Inc.', text: true }, { label: 'Replace With', placeholder: 'Leave blank to remove the text', text: true, optional: true }], description: 'Replace every occurrence of some text.' },
+		{ id: 'UPPER', group: 'Text', name: 'Uppercase', layout: 'field', description: 'Convert text to uppercase.' },
+		{ id: 'LOWER', group: 'Text', name: 'Lowercase', layout: 'field', description: 'Convert text to lowercase.' },
+		{ id: 'TRIM', group: 'Text', name: 'Trim Spaces', layout: 'field', description: 'Remove spaces from the start and end of the text.' },
+		{ id: 'LENGTH', group: 'Text', name: 'Text Length', layout: 'field', description: 'Return the number of characters in the text.' },
+		{ id: 'ROUND', group: 'Number', name: 'Round', layout: 'field', inputs: [{ label: 'Decimal Places', placeholder: 'e.g. 2' }], description: 'Round a number to the given decimal places.' },
+		{ id: 'CEIL', group: 'Number', name: 'Round Up', layout: 'field', description: 'Round up to the nearest whole number.' },
+		{ id: 'FLOOR', group: 'Number', name: 'Round Down', layout: 'field', description: 'Round down to the nearest whole number.' },
+		{ id: 'ABS', group: 'Number', name: 'Absolute Value', layout: 'field', description: 'Return the number without its sign.' },
+		{ id: 'MOD', group: 'Number', name: 'Remainder', layout: 'field', inputs: [{ label: 'Divide By', placeholder: 'e.g. 12' }], description: 'Return what is left after dividing.' },
+		{ id: 'YEAR', group: 'Date', name: 'Year', layout: 'field', description: 'Return the year of a date.' },
+		{ id: 'MONTH', group: 'Date', name: 'Month', layout: 'field', description: 'Return the month number of a date.' },
+		{ id: 'DAY', group: 'Date', name: 'Day', layout: 'field', description: 'Return the day of the month of a date.' },
+		{ id: 'Other', group: 'Custom SQL', name: 'Custom SQL', layout: 'sql', description: 'Write your own SQL expression.' }
+	];
+	_.forEach(operations, function (x) {
+		x.inputs = x.inputs || [];
+		x.tag = x.id === 'Other' || x.name.toUpperCase() === x.id ? '' : x.id;
+	});
+
+	self.operationGroups = _.uniq(_.map(operations, 'group'));
+	self.operationGroup = ko.observable('');
+	self.operation = ko.pureComputed(function () {
+		var id = self.selectedSqlFunction() === 'IIF' ? 'CASE' : self.selectedSqlFunction();
+		return _.find(operations, { id: id });
+	});
+	self.layout = ko.pureComputed(function () { return self.operation() ? self.operation().layout : ''; });
+	self.operationDescription = ko.pureComputed(function () {
+		var operation = self.operation();
+		return operation && operation.layout !== 'sql' && operation.group === self.operationGroup() ? operation.description : '';
+	});
+	self.groupOperations = ko.pureComputed(function () {
+		var items = _.filter(operations, { group: self.operationGroup() });
+		return items.length > 1 ? items : [];
+	});
+	self.operationReady = ko.pureComputed(function () {
+		return !!self.operation() && self.operation().group === self.operationGroup();
+	});
+	self.chooseOperation = function (item) {
+		var before = self.operation();
+		if (before !== item) {
+			if (!before || !_.isEqual(before.inputs, item.inputs)) {
+				self.inputValue('');
+				self.inputValue2('');
+			}
+			if (item.layout !== 'field') self.clearSelectedField();
+			self.selectedSqlFunction(item.id);
+		}
 	};
-	self.availableFunctionsGrouped = ko.observableArray(availableFunctions);
-
-	self.templateResult = function (option) {
-		if (!option.id) {
-			return option.text;
-		}
-		return $('<div>' + option.text + '<br><span style="font-size: 0.9em;">  ' + option.description + '</span></div>');
-	}
-
-	self.formatFieldSelection = function (option) {		
-		if (option && option.text) {
-			return `{${option.text}}`;
-		}
-		return option.text;		
-	}
+	self.operationGroup.subscribe(function (group) {
+		var items = _.filter(operations, { group: group });
+		if (items.length === 1) self.chooseOperation(items[0]);
+	});
 
 	self.selectedField = ko.observable();
 	self.selectedFieldTableId = ko.observable();
+	self.pickField = function (id, item) {
+		self.selectedFieldTableId(item.tableId);
+		self.selectedField(item.searchKey);
+	};
+	self.clearSelectedField = function () {
+		self.selectedField(null);
+		self.selectedFieldTableId(null);
+	};
 	self.selectedSqlFunction = ko.observable();
 	self.inputValue = ko.observable();
+	self.inputValue2 = ko.observable();
+	self.operationInputs = ko.pureComputed(function () {
+		return _.map(self.operation() ? self.operation().inputs : [], function (x, i) {
+			return _.assign({ value: i ? self.inputValue2 : self.inputValue, hint: self.operation().hint }, x);
+		});
+	});
+	self.inputMissing = function (input) {
+		if (input.optional) return false;
+		var value = input.value() == null ? '' : String(input.value());
+		return !(input.text ? value : _.trim(value));
+	};
+	self.valueMissing = function () { return _.some(self.operationInputs(), self.inputMissing); };
+	self.fieldMissing = function () { return self.layout() === 'field' && !self.selectedField(); };
 	self.customSQL = ko.observable('');
-	self.conditionValue = ko.observable();  // The value to compare against
 	self.conditions = ko.observableArray([]);
 	self.fieldSql = ko.observable();
 	self.availableOperators = ko.observableArray(['=', '!=', '>', '<', '>=', '<=']);
-	self.selectedOperator = ko.observable();
-	self.editingCondition = ko.observable(null); 
+	self.expression = ko.observable('');
+	self.elseCase = ko.observable('');
+	self.showErrors = ko.observable(false);
+	self.newCondition = function (c) {
+		c = c || {};
+		return {
+			field: ko.observable(c.field || ''),
+			operator: ko.observable(c.operator || '='),
+			value: ko.observable(c.value || ''),
+			result: ko.observable(c.result || '')
+		};
+	};
+	self.shownConditions = ko.pureComputed(function () {
+		return self.layout() === 'compare' ? self.conditions().slice(0, 1) : self.conditions();
+	});
+	function parts(c) {
+		return self.layout() === 'values' ? [c.field()] : self.layout() === 'compare' ? [c.field(), c.value()] : [c.field(), c.value(), c.result()];
+	}
+	function filled(c) { return _.filter(parts(c)).length; }
+	function isComplete(c) { return filled(c) === parts(c).length; }
+	function completeConditions() {
+		return _.map(_.filter(self.shownConditions(), isComplete), function (c) {
+			var x = { field: c.field(), operator: c.operator(), value: c.value(), result: c.result() };
+			x.conditionDisplay = `${x.field} ${x.operator} ${x.value} THEN ${x.result}`;
+			return x;
+		});
+	}
 	self.toJSON = function () {
 		return {
 			selectedField: self.selectedField(),
 			selectedFieldTableId: self.selectedFieldTableId(),
 			selectedSqlFunction: self.selectedSqlFunction(),
-			inputValue: encodeURIComponent(self.inputValue()),
+			inputValue: encodeURIComponent(self.inputValue() == null ? '' : self.inputValue()),
+			inputValue2: encodeURIComponent(self.inputValue2() == null ? '' : self.inputValue2()),
 			fieldSql: encodeURIComponent(self.generateSQL()),
 			customSQL: encodeURIComponent(self.customSQL()),
-			conditions: (self.conditions() || []).map(c => ({
+			conditions: completeConditions().map(c => ({
 				...c,
 				field: encodeURIComponent(c.field),
 				value: encodeURIComponent(c.value),
 				result: encodeURIComponent(c.result),
 				conditionDisplay: encodeURIComponent(c.conditionDisplay)
 			})),
-			elseCase: encodeURIComponent($(self.getActiveSelector() + '[id="condition-else"]').text())
+			elseCase: encodeURIComponent(self.elseCase())
 		};
 	}
 
@@ -15404,89 +15553,83 @@ var sqlFieldModel = function (options) {
 		self.selectedField(x.selectedField);
 		self.selectedFieldTableId(x.selectedFieldTableId);
 		self.selectedSqlFunction(x.selectedSqlFunction);
-		self.inputValue(decodeURIComponent(x.inputValue));
+		self.inputValue(/^(null|undefined)?$/.test(x.inputValue || '') ? '' : decodeURIComponent(x.inputValue));
+		self.inputValue2(decodeURIComponent(x.inputValue2 || ''));
+		if (x.selectedSqlFunction === 'SUBSTRING' && !self.inputValue2() && self.inputValue().split(',').length === 2) {
+			var range = self.inputValue().split(',');
+			self.inputValue(_.trim(range[0]));
+			self.inputValue2(_.trim(range[1]));
+		}
+		showOperationGroup();
 		self.fieldSql(decodeURIComponent(x.fieldSql));
 		self.customSQL(decodeURIComponent(x.customSQL));
-		self.conditions((x.conditions || []).map(c => ({
-			...c,
+		self.conditions((x.conditions || []).map(c => self.newCondition({
 			field: decodeURIComponent(c.field),
+			operator: c.operator,
 			value: decodeURIComponent(c.value),
-			result: decodeURIComponent(c.result),
-			conditionDisplay: decodeURIComponent(c.conditionDisplay)
+			result: decodeURIComponent(c.result)
 		})));
-		$('[id="condition-else"]').text(decodeURIComponent(x.elseCase));
+		self.elseCase(decodeURIComponent(x.elseCase || ''));
+		self.showErrors(false);
+		addFirstCondition();
 		// fields saved by the AI before this fix have an empty fieldSql but keep customSQL
-		$('[id="custom-sql"]').text(self.fieldSql() || (self.selectedSqlFunction() == 'Other' ? self.customSQL() : ''));
+		self.expression(self.fieldSql() || (self.selectedSqlFunction() == 'Other' ? self.customSQL() : ''));
 	}
 
 	self.clear = function () {
-		self.selectedField(null);
+		self.clearSelectedField();
 		self.selectedSqlFunction(null);
 		self.inputValue(null);
+		self.inputValue2(null);
+		self.operationGroup('');
 		self.customSQL('');
 		self.conditions([]);
-		$('[id="custom-sql"]').text('');
-		$('[id="condition-else"]').text('');
+		self.expression('');
+		self.elseCase('');
+		self.showErrors(false);
 	}
 
-	self.requiresValue = ko.computed(function () {
-		return ['LEFT', 'RIGHT', 'SUBSTRING'].includes(self.selectedSqlFunction()); 
+	self.isConditionalFunction = ko.pureComputed(function () {
+		return ['conditions', 'values', 'compare'].includes(self.layout());
 	});
-
-	self.isConditionalFunction = ko.computed(function () {
-		return ['CASE', 'IIF', 'COALESCE', 'NULLIF', 'DECODE', 'ISNULL', 'IFNULL'].includes(self.selectedSqlFunction());  
+	self.usesHints = ko.pureComputed(function () {
+		return self.isConditionalFunction() || self.layout() === 'sql' || !!(self.operation() && self.operation().hint);
 	});
-	self.addOrUpdateCondition = function () {
-		var selector = self.getActiveSelector();
-		var conditionField = $(selector + '#condition-field').text();
-		var conditionValue = $(selector + '#condition-value').text();
-		var conditionResult = $(selector + '#condition-result').text();
-		if (conditionField && conditionValue && conditionResult && self.selectedOperator()) {
-			if (self.editingCondition()) {
-				var cond = self.editingCondition();
-				cond.field = conditionField;
-				cond.operator = self.selectedOperator();
-				cond.value = conditionValue;
-				cond.result = conditionResult;
-				cond.conditionDisplay =`${conditionField} ${self.selectedOperator()} ${conditionValue} THEN ${conditionResult}`;
-				var index = self.conditions.indexOf(cond);
-				var spans = document.querySelectorAll(selector + '.list-group-item span[data-bind*="conditionDisplay"]');
-				if (spans[index]) {
-					spans[index].innerText = cond.conditionDisplay;
-				}
-				self.editingCondition(null);
-			} else {
-				self.conditions.push({
-					field: conditionField,
-					operator: self.selectedOperator(),
-					value: conditionValue,
-					result: conditionResult,
-					conditionDisplay:`${conditionField} ${self.selectedOperator()} ${conditionValue} THEN ${conditionResult}`
-				});
-			}
-			$(selector + '#condition-field').text('');
-			$(selector + '#condition-value').text('');
-			$(selector + '#condition-result').text('');
-			self.selectedOperator('');
-		}
-	};
+	self.addCondition = function () { self.conditions.push(self.newCondition()); };
+	function addFirstCondition() {
+		if (self.isConditionalFunction() && !self.conditions().length) self.addCondition();
+	}
+	self.isConditionalFunction.subscribe(addFirstCondition);
+	function showOperationGroup() {
+		self.operationGroup(self.operation() ? self.operation().group : '');
+	}
+	self.selectedSqlFunction.subscribe(function () {
+		self.showErrors(false);
+		showOperationGroup();
+	});
 	self.removeCondition = function (item) {
 		self.conditions.remove(item);
-		if (self.editingCondition() === item) self.editingCondition(null);
+		addFirstCondition();
 	};
-	self.editCondition = function (item) {
-		var selector = self.getActiveSelector();
-		$(selector + '#condition-field').text(item.field);
-		$(selector + '#condition-value').text(item.value);
-		$(selector + '#condition-result').text(item.result);
-		self.selectedOperator(item.operator);
-		self.editingCondition(item);
+	self.conditionInvalid = function (item, value) {
+		return self.showErrors() && !value && (filled(item) > 0 || completeConditions().length === 0);
 	};
-	self.generateSQL = function () {
+	self.validateConditions = function () {
+		if (!self.isConditionalFunction()) return true;
+		var valid = completeConditions().length > 0 && _.every(self.shownConditions(), function (c) { return filled(c) === 0 || isComplete(c); });
+		self.showErrors(!valid);
+		return valid;
+	};
+	function quoted(value) {
+		value = value == null ? '' : String(value);
+		if (/^'.*'$/.test(value) && value.length > 1) value = value.slice(1, -1).replace(/''/g, "'");
+		return "'" + value.replace(/'/g, "''") + "'";
+	}
+	function buildSQL() {
 		var field = self.selectedField();
 		var func = self.selectedSqlFunction();
-		var value = self.inputValue();
-		var final = $(self.getActiveSelector() + '[id="condition-else"]').text() || 'NULL';
+		var final = self.elseCase() || 'NULL';
+		var conditions = completeConditions();
 
 		var sql = '';
 
@@ -15503,36 +15646,43 @@ var sqlFieldModel = function (options) {
 		}
 
 		if (func === 'IIF') {
-			if (self.conditions().length > 0) {
-				sql = buildNestedIIF(self.conditions(), 0);
+			if (conditions.length > 0) {
+				sql = buildNestedIIF(conditions, 0);
 			}
 		} else if (func === 'CASE') {
 			sql = 'CASE ';
-			ko.utils.arrayForEach(self.conditions(), function (condition) {
+			ko.utils.arrayForEach(conditions, function (condition) {
 				sql += `WHEN ${condition.field} ${condition.operator} ${condition.value} THEN ${condition.result} `;
 			});
 			sql += `ELSE ${final || 'NULL'} END`;  // Use final condition or NULL
 		} else if (func === 'COALESCE') {
-			var coalesceConditions = self.conditions().map(function (c) {
-				return `${c.field} ${c.operator} ${c.value}`;
-			}).join(', ');
-			sql = `COALESCE(${coalesceConditions}, ${final || 'NULL'})`;  // Default to final condition or NULL
+			if (conditions.length > 0) {
+				sql = `COALESCE(${_.map(conditions, 'field').join(', ')}, ${final})`;
+			}
 		} else if (func === 'NULLIF') {
-			if (self.conditions().length > 0) {
-				var condition = self.conditions()[0];
+			if (conditions.length > 0) {
+				var condition = conditions[0];
 				sql = `NULLIF(${condition.field}, ${condition.value})`;
 			}
-		} else if (['LEFT', 'RIGHT', 'SUBSTRING'].includes(func)) {
-			sql = `${func}({${field}}, ${value})`;
+		} else if (func === 'ISNULL') {
+			sql = `COALESCE({${field}}, ${self.inputValue()})`;
 		} else if (func == 'Other') {
-			sql = $(self.getActiveSelector() + '[id="custom-sql"]').text();
+			sql = self.expression();
 		} else if (func) {
-			sql = `${func}({${field}})`; 
+			var values = _.map(self.operationInputs(), function (x) { return x.text ? quoted(x.value()) : x.value(); });
+			sql = `${func}(${[`{${field}}`].concat(_.reject(values, function (x) { return x == null || x === ''; })).join(', ')})`;
 		}
-
+		return sql;
+	}
+	self.generateSQL = function () {
+		var sql = buildSQL();
 		self.fieldSql(sql);
 		return sql;
 	};
+	self.sqlPreview = ko.pureComputed(function () {
+		if (!self.operation() || self.layout() === 'sql' || self.fieldMissing() || self.valueMissing() || (self.isConditionalFunction() && !completeConditions().length)) return '';
+		return buildSQL();
+	});
 }
 
 ko.bindingHandlers.functionExpression = {

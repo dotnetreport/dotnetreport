@@ -681,6 +681,131 @@ select.is-invalid ~ span .select2-selection {
         cursor: pointer;
     }
 
+.hint-input[placeholder]:empty::before {
+    content: attr(placeholder);
+    color: #98a2b3;
+    pointer-events: none;
+}
+
+.hint-input.dr-hint-lines {
+    min-height: 110px;
+    max-height: 360px;
+    overflow: auto;
+    resize: vertical;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+    tab-size: 4;
+}
+
+.dr-condition {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.dr-condition .hint-input {
+    flex: 1 1 130px;
+    min-width: 0;
+    min-height: 31px;
+    margin: 0;
+    overflow-wrap: anywhere;
+    border-color: var(--bs-border-color, #dee2e6);
+}
+
+.dr-condition-part {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.dr-condition .form-select {
+    flex: 0 0 70px;
+    width: 70px;
+}
+
+.dr-condition-label {
+    flex: 0 0 42px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: #667085;
+}
+
+.dr-ops-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.dr-op {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 3px 11px;
+    border: 1px solid #e4e7ec;
+    border-radius: 999px;
+    background: #fff;
+    color: #344054;
+    font-size: 13px;
+    line-height: 20px;
+}
+
+    .dr-op small {
+        font-size: 10.5px;
+        color: #667085;
+    }
+
+    button.dr-op:hover,
+    button.dr-op:focus-visible,
+    .dr-op.active {
+        background: #eef4ff;
+        border-color: #b2ccff;
+        color: #175cd3;
+    }
+
+.dr-op-sql {
+    margin-top: 12px;
+}
+
+    .dr-op-sql summary {
+        display: inline-block;
+        cursor: pointer;
+        font-size: 13px;
+        color: var(--bs-link-color, #0d6efd);
+    }
+
+        .dr-op-sql summary::before {
+            content: '\25B8';
+            display: inline-block;
+            width: 14px;
+        }
+
+    .dr-op-sql[open] summary::before {
+        content: '\25BE';
+    }
+
+    .dr-op-sql code {
+        display: block;
+        margin-top: 6px;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: #f9fafb;
+        color: #475467;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+    }
+
+.hint-input.dr-hint-invalid,
+.dr-condition .hint-input.dr-hint-invalid {
+    border-color: var(--bs-danger, #dc3545);
+}
+
 .report-layout-footer {
     font-size: 10pt;
     position: fixed;
@@ -3514,6 +3639,54 @@ body.dr-side-lock .ui-datepicker {
     padding-top: .75rem;
     padding-bottom: .75rem;
 }
+
+.tribute-container.dr-hints {
+    background: #fff;
+    border: 1px solid var(--bs-border-color, #e4e7ec);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(16, 24, 40, .14);
+    margin-top: 6px;
+    min-width: 260px;
+}
+
+    .tribute-container.dr-hints.dr-hints-above {
+        transform: translateY(calc(-100% - 30px));
+    }
+
+    .tribute-container.dr-hints ul {
+        margin: 0;
+        padding: .25rem;
+        background: transparent;
+    }
+
+    .tribute-container.dr-hints li {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: .5rem;
+        padding: .35rem .6rem;
+        border-radius: 6px;
+        font-size: 13px;
+    }
+
+        .tribute-container.dr-hints li b {
+            font-weight: 500;
+        }
+
+        .tribute-container.dr-hints li .dr-tag {
+            font-size: 11px;
+            font-weight: 500;
+        }
+
+        .tribute-container.dr-hints li small {
+            margin-left: auto;
+            padding-left: 1rem;
+            color: #667085;
+        }
+
+        .tribute-container.dr-hints li.highlight {
+            background: #eef4ff;
+        }
 
 .dr-table-prop-label {
     font-size: 11px;

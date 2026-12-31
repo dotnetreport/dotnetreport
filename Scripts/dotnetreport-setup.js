@@ -20,6 +20,7 @@ var manageViewModel = function (options) {
 	self.DbConfig = new dbConnectionViewModel(options);
 	self.UserAndRolesConfig = {};
 	self.Functions = new customFunctionManageModel(options, self.keys);
+	self.customFields = new customFieldsModel(options, self.keys, self.Tables);
 	self.pager = new pagerViewModel({autoPage: true, pageSize: 10});
 	self.pager.totalRecords(self.Tables.model().length);
 	self.onlyApi = ko.observable(options.onlyApi);
@@ -1113,6 +1114,11 @@ var manageViewModel = function (options) {
 	self.selectAllowedRoles = function (e) {
 		self.editAllowedRoles(e);
 	}
+	self.accessClientOptions = ko.pureComputed(function () {
+		var item = self.editAllowedRoles() || {};
+		var listed = self.clientIdOptions();
+		return listed.concat(_.map(_.difference(item.SavedClients || [], _.map(listed, 'id')), function (id) { return { id: id, text: id }; }));
+	});
 
 	self.manageCategories = ko.observable();
 	self.selectedCategory = function (e) {
@@ -3571,6 +3577,12 @@ var proceduresViewModel = function (options) {
 	self.savedProcedures = ko.mapping.fromJS(options.model.Procedures, {
 		'ignore': ["TableName"]
 	});
+	self.search = ko.observable('');
+	self.filtered = ko.pureComputed(function () {
+		var term = _.trim(self.search()).toLowerCase();
+		return _.filter(self.savedProcedures(), function (p) { return !term || (ko.unwrap(p.TableName) || '').toLowerCase().indexOf(term) >= 0; });
+	});
+	addListPaging(self);
 
 	self.tables = options.model.Tables;
 	self.setupProcedure = function (p) {
@@ -3854,6 +3866,295 @@ var customSqlModel = function (options, keys, tables, activeTable) {
 
 		return false;
     }
+}
+
+ko.bindingHandlers.columnHints = {
+	init: function (element, valueAccessor) { valueAccessor()(element); }
+};
+
+var customFieldsModel = function (options, keys, tables) {
+	var self = this;
+	var tokenPattern = /\{([^{}]+?) > ([^{}]+?)\}/g;
+	self.formats = ['String', 'Integer', 'Decimal', 'Currency'];
+	self.fields = ko.observableArray([]);
+	self.loading = ko.observable(false);
+	self.search = ko.observable('');
+	self.current = ko.observable(null);
+	self.testResult = ko.observable(null);
+	var saved = ko.observable('');
+
+	function call(method, model) {
+		return ajaxcall({
+			url: options.apiUrl,
+			type: 'POST',
+			data: JSON.stringify({ method: method, model: JSON.stringify(_.assign({ adminMode: true }, model)) })
+		}).then(function (result) {
+			if (result && result.d) result = result.d;
+			if (result && result.result) result = result.result;
+			return result || {};
+		});
+	}
+	function sqlOf(field) {
+		var settings = JSON.parse(field.fieldSettings || '{}');
+		return decodeURIComponent((settings.customSqlField || {}).fieldSql || '');
+	}
+	function state() {
+		var c = self.current();
+		return c ? JSON.stringify([c.name(), c.description(), c.dataFormat(), c.decimalPlaces(), c.access.AllowedClients(), c.access.AllowedRoles(), c.sql()]) : '';
+	}
+	function list(value) {
+		return _.uniq(_.filter(_.map((value || '').split(','), _.trim)));
+	}
+	function open(field) {
+		field = field || {};
+		self.testResult(null);
+		var name = ko.observable(field.name || '');
+		var access = {
+			DisplayName: name,
+			AllowedRoles: ko.observableArray(list(field.roles)),
+			AllowedClients: ko.observableArray(list(field.clientId)),
+			SavedClients: list(field.clientId)
+		};
+		access.ClientText = ko.pureComputed({
+			read: function () { return access.AllowedClients().join(', '); },
+			write: function (value) { access.AllowedClients(list(value)); }
+		});
+		self.current({
+			id: field.id || 0,
+			name: name,
+			access: access,
+			description: ko.observable(field.description || ''),
+			dataFormat: ko.observable(field.dataFormat || 'String'),
+			decimalPlaces: ko.observable(field.decimalPlaces == null ? '' : field.decimalPlaces),
+			sql: ko.observable(sqlOf(field)),
+			reports: field.reports || []
+		});
+		saved(state());
+		self.showErrors(false);
+	}
+	self.isDirty = ko.pureComputed(function () { return !!self.current() && state() !== saved(); });
+	self.editName = function () { setTimeout(function () { $('#custom-field-name').editable('show'); }, 0); };
+	function ifClean(next) {
+		if (!self.isDirty()) return next();
+		bootbox.confirm('Discard the changes to this Custom Field?', function (ok) { if (ok) next(); });
+	}
+
+	self.tables = ko.pureComputed(function () {
+		return _.sortBy(_.filter(tables.model(), function (t) { return t.Id() > 0; }), function (t) { return (t.DisplayName() || '').toLowerCase(); });
+	});
+	self.filtered = ko.pureComputed(function () {
+		var q = (self.search() || '').toLowerCase();
+		return _.filter(self.fields(), function (f) { return !q || (f.name + ' ' + (f.description || '')).toLowerCase().indexOf(q) >= 0; });
+	});
+	addListPaging(self);
+	self.usageText = function (field) {
+		var n = (field.reports || []).length;
+		return n === 0 ? 'Not used in a report yet' : 'Used in ' + n + (n === 1 ? ' report' : ' reports');
+	};
+
+	self.load = function (selectId) {
+		self.loading(true);
+		return call('/ReportApi/GetSharedCustomFields', { includeUsage: true }).done(function (result) {
+			self.fields(result.fields || []);
+			if (!selectId) return;
+			var field = _.find(self.fields(), { id: selectId });
+			if (field) open(field); else self.current(null);
+		}).always(function () { self.loading(false); });
+	};
+	self.openTab = function () {
+		if (!self.current()) self.load();
+	};
+	self.add = function () { ifClean(function () { open(); self.editName(); }); };
+	self.select = function (field) {
+		if (self.current() && self.current().id === field.id) return;
+		ifClean(function () { open(field); });
+	};
+	self.cancel = function () { ifClean(function () { self.current(null); }); };
+
+	self.allColumns = function () {
+		return _.flatMap(self.tables(), function (t) {
+			return _.map(_.filter(t.Columns(), function (c) { return c.Id() > 0 && c.Selected(); }), function (c) {
+				return { table: t.DisplayName(), column: c.DisplayName(), type: ko.unwrap(c.FieldType) };
+			});
+		});
+	};
+	var hints = null;
+	self.setupHints = function (element) {
+		hints = hints || new columnHints({
+			suffix: '',
+			find: function (query, callback, box) {
+				callback(/^[^{]*\}/.test(box.value.slice(box.selectionEnd)) && columnHints.wordBefore(box.value.slice(0, box.selectionEnd)).charAt(0) === '{' ? [] : self.allColumns());
+			},
+			selectTemplate: function (item) { return item ? item.original.value : null; }
+		});
+		hints.attach(element);
+		ko.utils.domNodeDisposal.addDisposeCallback(element, function () { hints.hideMenu(); });
+	};
+
+	self.accessText = function (access, tenantLabel, tenants) {
+		var parts = [];
+		if (access.AllowedRoles().length) parts.push('Roles: ' + access.AllowedRoles().join(', '));
+		if (access.AllowedClients().length) parts.push(tenantLabel + ': ' + _.map(access.AllowedClients(), function (id) { return (_.find(tenants, { id: id }) || { text: id }).text; }).join(', '));
+		return parts.length ? parts.join(' | ') : 'Everyone has access';
+	};
+
+	self.resolve = function (sql) {
+		var used = [], missing = [];
+		var text = sql.replace(tokenPattern, function (token, tableName, columnName) {
+			var column = null;
+			var table = _.find(self.tables(), function (t) {
+				if (t.DisplayName() !== tableName && t.TableName() !== tableName) return false;
+				column = _.find(t.Columns(), function (c) { return c.Id() > 0 && (c.DisplayName() === columnName || c.ColumnName() === columnName); });
+				return !!column;
+			});
+			if (!table) { missing.push(token); return token; }
+			if (used.indexOf(table) < 0) used.push(table);
+			return self.tableSql(table) + '.[' + column.ColumnName() + ']';
+		});
+		return { sql: text, tables: used, missing: _.uniq(missing) };
+	};
+	self.tableSql = function (table) {
+		return (table.SchemaName() && !table.CustomTable() ? '[' + table.SchemaName() + '].' : '') + '[' + table.TableName() + ']';
+	};
+
+	self.showErrors = ko.observable(false);
+	self.nameMissing = ko.pureComputed(function () { return self.showErrors() && !!self.current() && !_.trim(self.current().name()); });
+	self.sqlMissing = ko.pureComputed(function () { return self.showErrors() && !!self.current() && !_.trim(self.current().sql()); });
+
+	function check(saving) {
+		var c = self.current();
+		if (!_.trim(c.sql()) || (saving && !_.trim(c.name()))) {
+			self.showErrors(true);
+			if (saving && !_.trim(c.name())) self.editName();
+			return null;
+		}
+		var resolved = self.resolve(self.current().sql());
+		if (resolved.missing.length) {
+			toastr.error('Could not find ' + _.escape(resolved.missing.join(', ')) + '. Please check the table and column names.');
+			return null;
+		}
+		return resolved;
+	}
+
+	self.formatValue = function (value, format, decimalPlaces) {
+		if (value === null || value === undefined || value === '') return '(blank)';
+		if ((format !== 'Decimal' && format !== 'Currency') || isNaN(value)) return String(value);
+		var places = _.trim(decimalPlaces) === '' || isNaN(decimalPlaces) ? 2 : Math.abs(decimalPlaces);
+		return (format === 'Currency' ? '$' : '') + Number(value).toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
+	};
+
+	self.test = function () {
+		var c = self.current();
+		self.testResult(null);
+		var resolved = check();
+		if (!resolved) return;
+		if (resolved.tables.length > 1) {
+			toastr.info('Test works with columns from one table. To check this field, save it and add it to a report that uses these tables.');
+			return;
+		}
+		var table = resolved.tables[0];
+		var from = !table ? '' : ' FROM ' + (table.CustomTable() ? '(' + table.CustomTableSql() + ') AS ' + self.tableSql(table) : self.tableSql(table));
+		return ajaxcall({
+			url: options.getPreviewFromSqlUrl,
+			type: 'POST',
+			data: JSON.stringify({
+				value: 'SELECT TOP 100 ' + resolved.sql + ' AS [Result]' + from,
+				accountKey: keys.AccountApiKey,
+				dataConnectKey: keys.DatabaseApiKey,
+				dynamicColumns: false
+			})
+		}).done(function (result) {
+			if (result.d) result = result.d;
+			var error = result.Exception || result.errorMessage || (result.HasError ? 'The expression returned an error.' : '');
+			var rows = ((result.ReportData || {}).Rows || []);
+			self.testResult({
+				name: self.current() ? self.current().name() : '',
+				error: error,
+				values: _.map(rows, function (r) { return self.formatValue(r.Items[0].Value, c.dataFormat(), c.decimalPlaces()); })
+			});
+			$('#custom-field-preview-modal').modal('show');
+		});
+	};
+
+	self.save = function () {
+		if (!check(true)) return;
+		var c = self.current();
+		var sql = encodeURIComponent(c.sql().trim());
+		var hasDecimals = c.dataFormat() === 'Decimal' || c.dataFormat() === 'Currency';
+		var model = {
+			id: c.id,
+			name: c.name().trim(),
+			description: c.description(),
+			dataFormat: c.dataFormat(),
+			decimalPlaces: hasDecimals && c.decimalPlaces() !== '' ? c.decimalPlaces() : null,
+			fieldClientId: c.access.AllowedClients().join(','),
+			fieldRoles: c.access.AllowedRoles().join(','),
+			fieldSettings: JSON.stringify({
+				formulaType: 'sql',
+				customSqlField: { selectedField: null, selectedFieldTableId: null, selectedSqlFunction: 'Other', inputValue: '', fieldSql: sql, customSQL: sql, conditions: [], elseCase: '' }
+			})
+		};
+		if (!c.id) return submit(model);
+		return usage(c.id).then(function (field) {
+			var reports = field.reports || [];
+			if (!reports.length) return submit(model);
+			reportUsage.confirm({
+				title: 'Save Custom Field',
+				message: '<p>This Custom Field is used in ' + reportUsage.count(reports) + '. Saving will update ' + (reports.length === 1 ? 'it' : 'all of them') + '. Are you sure you would like to continue?</p>' + reportUsage.list(reports),
+				label: 'Save',
+				className: 'btn-primary',
+				confirm: function () { submit(model); }
+			});
+		});
+	};
+
+	function submit(model) {
+		return call('/ReportApi/SaveSharedCustomField', model).done(function (result) {
+			if (!result.id) { toastr.error(_.escape(result.Message || result.message || 'Could not save the Custom Field')); return; }
+			toastr.success('Custom Field saved');
+			self.load(result.id);
+		});
+	}
+	function usage(id) {
+		return call('/ReportApi/GetSharedCustomFields', { includeUsage: true }).then(function (result) {
+			if (!result.fields) {
+				toastr.error(_.escape(result.Message || result.message || 'Could not check which reports use this Custom Field'));
+				return $.Deferred().reject().promise();
+			}
+			return _.find(result.fields, { id: id }) || {};
+		});
+	}
+	self.remove = function (field) {
+		return usage(field.id).then(function (current) {
+			var reports = current.reports || [], onlyColumnIn = current.onlyColumnIn || [];
+			if (onlyColumnIn.length) {
+				bootbox.alert({
+					title: 'Delete Custom Field',
+					message: '<p>This Custom Field cannot be deleted because it is the only column in ' + reportUsage.count(onlyColumnIn) + '. Add another column or delete the ' + (onlyColumnIn.length === 1 ? 'report' : 'reports') + ' first.</p>' + reportUsage.list(onlyColumnIn)
+				});
+				return;
+			}
+			if (!reports.length) {
+				bootbox.confirm("Are you sure you would like to delete the Custom Field '" + _.escape(ko.unwrap(field.name)) + "'?", function (ok) { if (ok) submitDelete(field.id, false); });
+				return;
+			}
+			reportUsage.confirm({
+				title: 'Delete Custom Field',
+				message: '<p>This Custom Field is used in ' + reportUsage.count(reports) + ' and will be removed from ' + (reports.length === 1 ? 'it' : 'all of them') + '. This cannot be undone. Are you sure you would like to delete it?</p>' + reportUsage.list(reports),
+				label: 'Delete',
+				className: 'btn-danger',
+				confirm: function () { submitDelete(field.id, true); }
+			});
+		});
+	};
+	function submitDelete(id, removeFromReports) {
+		return call('/ReportApi/DeleteSharedCustomField', { id: id, removeFromReports: removeFromReports }).done(function (result) {
+			if (!result.success) { toastr.error(_.escape(result.Message || result.message || 'Could not delete the Custom Field')); return; }
+			toastr.success('Custom Field deleted');
+			if (self.current() && self.current().id === id) self.current(null);
+			self.load();
+		});
+	}
 }
 
 // The Workspace's database connection, saved in appsettings.dotnetreport.json on this server

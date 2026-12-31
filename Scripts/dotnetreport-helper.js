@@ -444,6 +444,40 @@ ko.bindingHandlers.checkedInArray = {
     }
 };
 
+ko.bindingHandlers.hintText = {
+    read: function (element) {
+        var text = '';
+        (function walk(parent) {
+            _.forEach(parent.childNodes, function (node) {
+                if (node.nodeType === 3) text += node.nodeValue;
+                else if (node.nodeName === 'BR') { if (node.nextSibling || parent === element) text += '\n'; }
+                else if (node.nodeType === 1) {
+                    if (/^(DIV|P|LI|PRE)$/.test(node.nodeName) && node.previousSibling) text += '\n';
+                    walk(node);
+                }
+            });
+        })(element);
+        return text.replace(/\u00a0/g, ' ').trim();
+    },
+    init: function (element, valueAccessor) {
+        var changed = function () { valueAccessor()(ko.bindingHandlers.hintText.read(element)); };
+        $(element).on('input blur', changed);
+        $(element).on('blur', function () { if (!ko.bindingHandlers.hintText.read(element)) element.innerHTML = ''; });
+        element.addEventListener('tribute-replaced', changed);
+    },
+    update: function (element, valueAccessor) {
+        var value = ko.unwrap(valueAccessor()) || '';
+        if (ko.bindingHandlers.hintText.read(element) !== value.trim()) $(element).text(value);
+    }
+};
+
+function withDropdownParent(element, options) {
+    var modal = $(element).closest('.modal');
+    if (modal.length) options.dropdownParent = modal;
+    else if (!$(options.dropdownParent).length) options.dropdownParent = $(document.body);
+    return options;
+}
+
 ko.bindingHandlers.select2 = {
     after: ["options", "value"],
     init: function (el, valueAccessor, allBindingsAccessor, viewModel) {
@@ -473,11 +507,7 @@ ko.bindingHandlers.select2 = {
             s2opts.templateResult = s2opts.templateSelection = function (item) { return $('<span></span>').text(item.text || ''); };
             delete s2opts.plainText;
         }
-        // Always use closest modal as dropdownParent if element is inside a modal
-        if ($(el).closest('.modal').length) {
-            s2opts.dropdownParent = $(el).closest('.modal');
-        }
-        $(el).select2(s2opts);
+        $(el).select2(withDropdownParent(el, s2opts));
 
         var lookupSearch = allBindings.lookupSearch;
         if (typeof lookupSearch === 'function') {
@@ -530,10 +560,7 @@ ko.bindingHandlers.select2Value = {
 
         // Initialize select2
         var s2ValOpts = allBindings.select2Value || {};
-        if ($(element).closest('.modal').length) {
-            s2ValOpts.dropdownParent = $(element).closest('.modal');
-        }
-        $(element).select2(s2ValOpts);
+        $(element).select2(withDropdownParent(element, s2ValOpts));
 
         // When an item is selected, update the observable with the full item object
         $(element).on('select2:select', function (e) {
@@ -556,7 +583,7 @@ ko.bindingHandlers.select2Text = {
     init: function (element, valueAccessor, allBindings, viewModel, bindingContext) {
         var options = allBindings.get('select2') || {};
         var idObservable = allBindings.get('select2TableId');
-        $(element).select2(options);
+        $(element).select2(withDropdownParent(element, options));
 
         $(element).on('select2:select', function (event) {
             var selectedText = event.params.data.text;
@@ -1605,6 +1632,124 @@ function beautifySql(sql, htmlMode = true) {
     }
 }
 
+ko.bindingHandlers.fieldSearch = {
+    init: function (element, valueAccessor) {
+        var search = valueAccessor();
+        search.textQuery.setupFieldSearch(element, search.onPick);
+    }
+};
+
+var columnHints = function (options) {
+    var fallback = null;
+    var requests = 0;
+    var height = 300;
+    var hints = new Tribute({
+        autocompleteMode: true,
+        allowSpaces: true,
+        containerClass: 'tribute-container dr-hints',
+        noMatchTemplate: '',
+        replaceTextSuffix: options.suffix,
+        menuItemLimit: 50,
+        searchOpts: { skip: true },
+        values: function (text, callback) {
+            var request = ++requests;
+            var show = function (items) { if (request === requests) callback(items); };
+            find(text, function (items) {
+                var word = (/\w+$/.exec(text) || [''])[0];
+                if (items.length || options.wholeText || request !== requests || text.charAt(0) === '{' || !word || word === text) return show(items);
+                var before = hints.range.getTextPrecedingCurrentSelection().replace(/\u00A0/g, ' ');
+                fallback = before.slice(0, before.length - word.length);
+                hints.current.mentionText = word;
+                find(word, show);
+            });
+        },
+        selectTemplate: options.selectTemplate || function () { return ''; },
+        menuItemTemplate: function (item) { return item.original.html; }
+    });
+
+    function find(text, callback) {
+        var query = columnHints.queryOf(text);
+        if (query === null) return callback([]);
+        options.find(query, function (items) { callback(columnHints.match(query, items)); }, hints.current.element);
+    }
+
+    function atCaret(findCaret) {
+        return function () {
+            var caret = findCaret.apply(hints.range, arguments);
+            var body = document.body.getBoundingClientRect();
+            var lineTop = caret.top - window.pageYOffset;
+            var space = window.innerHeight - lineTop - 16;
+            var above = space < 180 && lineTop > space;
+            hints.menu.classList.toggle('dr-hints-above', above);
+            height = Math.max(120, Math.min(300, above ? lineTop - 40 : space));
+            if (getComputedStyle(document.body).position !== 'static') {
+                caret.top = lineTop - body.top;
+                caret.left = caret.left - window.pageXOffset - body.left;
+            }
+            return caret;
+        };
+    }
+
+    var place = hints.range.positionMenuAtCaret;
+    hints.range.isMenuOffScreen = function () { return {}; };
+    hints.range.getTextAreaOrInputUnderlinePosition = atCaret(hints.range.getTextAreaOrInputUnderlinePosition);
+    hints.range.getContentEditableCaretPosition = atCaret(hints.range.getContentEditableCaretPosition);
+    hints.range.positionMenuAtCaret = function () {
+        place.call(hints.range, false);
+        hints.menu.style.maxHeight = height + 'px';
+    };
+    hints.range.getLastWordInText = function (text) {
+        text = text.replace(/\u00A0/g, ' ');
+        if (fallback !== null && text.indexOf(fallback) === 0 && /^\w+$/.test(text.slice(fallback.length))) return text.slice(fallback.length);
+        fallback = null;
+        return options.wholeText ? text : columnHints.wordBefore(text);
+    };
+    return hints;
+};
+
+columnHints.sqlWords = 'select from where and or not in is null like between case when then else end as sum count avg min max cast convert distinct over by order asc desc'.split(' ');
+
+columnHints.wordBefore = function (text) {
+    var brace = /\{[^{}\n]*$/.exec(text);
+    if (brace) return brace[0];
+    var phrase = (/[\w >]*$/.exec(text) || [''])[0];
+    var last = (/\w+$/.exec(phrase) || [''])[0];
+    if (!last) return '';
+    var start = phrase.length - last.length;
+    var word = /(\w+)([ >]+)$/;
+    if (/^\d/.test(last) || (columnHints.sqlWords.indexOf(last.toLowerCase()) >= 0)) return last;
+    for (var m = word.exec(phrase.slice(0, start)); m; m = word.exec(phrase.slice(0, start))) {
+        if (/^\d/.test(m[1]) || columnHints.sqlWords.indexOf(m[1].toLowerCase()) >= 0) break;
+        start = m.index;
+    }
+    return phrase.slice(start);
+};
+
+columnHints.queryOf = function (text) {
+    var inBraces = (text || '').charAt(0) === '{';
+    var query = _.trim((text || '').replace('{', '')).toLowerCase();
+    if (!inBraces && (query.length < 2 || /^\d/.test(query) || columnHints.sqlWords.indexOf(query) >= 0)) return null;
+    return query;
+};
+
+columnHints.match = function (query, items) {
+    var words = query.split(/[\s>]+/).filter(Boolean);
+    var matches = _.filter(items, function (x) {
+        var name = (x.table + ' > ' + x.column).toLowerCase();
+        return _.every(words, function (w) { return name.indexOf(w) >= 0; });
+    });
+    return _.sortBy(_.map(matches, function (x) {
+        var name = x.table + ' > ' + x.column;
+        return _.assign({
+            key: '{' + name + '}',
+            value: '{' + name + '}',
+            html: '<b>' + _.escape(x.column) + '</b>' + (x.type ? '<span class="dr-tag dr-tag-type">' + _.escape(x.type) + '</span>' : '') + '<small>' + _.escape(x.table) + '</small>',
+            name: x.column.toLowerCase(),
+            rank: x.column.toLowerCase().indexOf(query) === 0 ? 0 : name.toLowerCase().indexOf(query) === 0 ? 1 : 2
+        }, x.item);
+    }), ['rank', 'name', 'key']);
+};
+
 var textQuery = function (options) {
     var self = this;
     self.disabled = false;
@@ -1614,7 +1759,7 @@ var textQuery = function (options) {
     if (window.currentUserId) {
         options.userId = window.currentUserId;
     }
-    self.ParseQuery = function (token, text) {
+    self.ParseQuery = function (token, text, pageSize) {
         return ajaxcall({
             noBlocking: true,
             url: options.apiUrl,
@@ -1623,7 +1768,7 @@ var textQuery = function (options) {
                 model: JSON.stringify({
                     token: encodeURIComponent(token),
                     text: encodeURIComponent(text),
-                    pageSize: 7
+                    pageSize: pageSize || 7
                 }),
                 userid: options.userId
             }
@@ -1925,6 +2070,35 @@ var textQuery = function (options) {
         };
     }
 
+    self.findColumns = function (query, callback) {
+        var search = function (token) {
+            return self.ParseQuery(token, '', 50).then(function (results) { return results.d || results; });
+        };
+        var words = query.split(/[\s>]+/).filter(Boolean);
+        search(query || ' > ').then(function (results) {
+            return results.length || words.length < 2 ? results : search(_.maxBy(words, 'length'));
+        }).done(function (results) {
+            callback(_.map(results, function (x) {
+                return {
+                    table: x.tableDisplay || '',
+                    column: x.fieldDisplay || '',
+                    type: x.fieldType,
+                    item: { value: x.fieldId, tableId: x.tableId, type: 'Field', dataType: x.fieldType, foreignKey: x.foreignKey, searchKey: x.tableDisplay + ' > ' + x.fieldDisplay }
+                };
+            }));
+        });
+    };
+
+    self.setupFieldSearch = function (element, onPick) {
+        var search = new columnHints({ wholeText: true, suffix: '', find: self.findColumns });
+        search.attach(element);
+        element.addEventListener('tribute-replaced', function (e) {
+            element.value = '';
+            onPick(e.detail.item.original.value, e.detail.item.original);
+        });
+        ko.utils.domNodeDisposal.addDisposeCallback(element, function () { search.hideMenu(); });
+    };
+
     self.setupHints = function () {
         var hintInputs = Array.from(document.querySelectorAll(".hint-input"));
         if (self._hintsTribute) {
@@ -1935,9 +2109,12 @@ var textQuery = function (options) {
             self._hintsTribute = null;
         }
 
-        var tributeAttributes = self.getTributeAttributes({ concatFilterAndQuery: false, wrapText: true });
-        self._hintsTribute = new Tribute(tributeAttributes);
-        self.patchTributeForSpaces(self._hintsTribute);
+        self._hintsTribute = new columnHints({
+            find: self.findColumns,
+            selectTemplate: function (item) {
+                return item ? '<span contenteditable="false"><a>' + _.escape(item.original.key) + '</a></span>' : null;
+            }
+        });
 
         hintInputs.forEach(function (inputElement) {
             inputElement.removeAttribute('data-tribute'); // guard against any lingering attribute
@@ -1947,12 +2124,7 @@ var textQuery = function (options) {
             if (!inputElement._tributeEventsAdded) {
                 inputElement._tributeEventsAdded = true;
 
-                inputElement.addEventListener('tribute-no-match', function () {
-                    if (inputElement._currentTribute) inputElement._currentTribute._noMatch = true;
-                });
-
                 inputElement.addEventListener("tribute-replaced", function (e) {
-                    if (inputElement._currentTribute) inputElement._currentTribute._noMatch = false;
                     self.addQueryItem(e.detail.item.original, true);
                 });
 
@@ -1965,7 +2137,6 @@ var textQuery = function (options) {
                         var t = inputElement._currentTribute;
                         if (!t) return;
                         e.preventDefault();
-                        t._noMatch = true;
                         inputElement.dispatchEvent(new Event('input', { bubbles: true }));
                     }
                 });
