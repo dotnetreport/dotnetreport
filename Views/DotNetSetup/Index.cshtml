@@ -845,6 +845,7 @@
                                     <!-- /ko -->
                                 </div>
                             </div>
+                            <!-- ko template: { name: 'setup-audit', data: $root.audit.text('table', Id()) } --><!-- /ko -->
                         </div>
                     </div>
                 </div>
@@ -1159,6 +1160,7 @@
                                     <button class="btn btn-sm dr-col-options" data-bs-toggle="modal" data-bs-target="#column-modal" title="All column options" data-bind="click: $root.selectColumn.bind($data, true)"><i class="fa fa-sliders"></i></button>
                                 </div>
                             </div>
+                            <!-- ko template: { name: 'setup-audit', data: $root.audit.text('procedure', Id()) } --><!-- /ko -->
                         </div>
                     </div>
                 </div>
@@ -1273,6 +1275,7 @@
                             <div class="invalid-feedback">SQL Expression is required.</div>
                             <div class="form-text">Write a single column, not a full SELECT. Example: <code>{Orders > Quantity} * {Orders > Unit Price}</code></div>
                         </div>
+                        <!-- ko template: { name: 'setup-audit', data: $root.audit.text('field', id) } --><!-- /ko -->
                     </div>
                 </div>
             </div>
@@ -1495,6 +1498,7 @@
                                 <textarea id="function-code-editor" class="form-control dr-sql" rows="12" spellcheck="false" data-bind="functionCode: code"></textarea>
                             </div>
                         </div>
+                        <!-- ko template: { name: 'setup-audit', data: $root.audit.text('function', id()) } --><!-- /ko -->
                     </div>
                 </div>
             </div>
@@ -2585,6 +2589,9 @@
         <span class="small text-muted" data-bind="text: totalRecords() + ' total'"></span>
         <select class="form-select form-select-sm dr-mini-pager-size" title="Items per page" data-bind="options: pageSizeOptions, value: pageSize, optionsText: function (n) { return n + ' / page'; }"></select>
     </div>
+</script>
+<script type="text/html" id="setup-audit">
+    <div class="dr-table-detail-foot" data-bind="visible: $data, text: $data"></div>
 </script>
 <script type="text/html" id="setup-list-hint">
     <div class="d-flex align-items-start pt-5">

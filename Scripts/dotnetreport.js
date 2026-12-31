@@ -3626,6 +3626,9 @@ var reportViewModel = function (options) {
 	self.usingAi = ko.observable(true);
 	self.queryPrompt = "";
 	self.textQuery = new textQuery(options);
+	self.ReportMode.subscribe(function (mode) {
+		if (mode == 'start' || mode == 'generate') setTimeout(self.textQuery.setupSearch, 0);
+	});
 
 	self.aiChatVisible = ko.observable(false);
 	self.aiAutocompleteDisabled = ko.observable(false);

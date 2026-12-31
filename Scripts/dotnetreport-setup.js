@@ -2,8 +2,48 @@
 /// License must be purchased for commercial use
 /// 2024 (c) www.dotnetreport.com
 
+var auditTrail = function (options) {
+	var self = this;
+	var records = {};
+	self.users = ko.observable([]);
+
+	function record(type, id) {
+		var key = type + ':' + id;
+		return records[key] || (records[key] = ko.observable(null));
+	}
+	function line(label, date, by) {
+		var d = new Date(date || NaN);
+		if (isNaN(d)) return '';
+		var user = _.find(self.users(), function (u) { return u && String(u.id) === String(by); });
+		return label + ' ' + d.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (by ? ' by ' + ((user && user.text) || by) : '');
+	}
+
+	self.set = function (type, id, audit) { if (id && audit) record(type, id)(audit); };
+	self.take = function (type, items) {
+		_.forEach(items, function (x) {
+			self.set(type, x.Id, x.Audit);
+			delete x.Audit;
+		});
+	};
+	self.saved = function (type, id, isNew) {
+		var current = record(type, id)();
+		if (!current && !isNew) return;
+		var now = new Date().toISOString(), by = options.model.CurrentUserId || '';
+		record(type, id)(_.assign({ Created: now, CreatedBy: by }, isNew ? {} : current, { Modified: now, ModifiedBy: by }));
+	};
+	self.text = function (type, id) {
+		var audit = id ? record(type, id)() : null;
+		return audit ? _.filter([line('Created', audit.Created, audit.CreatedBy), line('Last modified', audit.Modified, audit.ModifiedBy)]).join(' \u00b7 ') : '';
+	};
+};
+
 var manageViewModel = function (options) {
 	var self = this;
+
+	self.audit = options.audit = new auditTrail(options);
+	self.audit.take('table', options.model.Tables);
+	self.audit.take('procedure', options.model.Procedures);
+	self.audit.take('function', options.model.Functions);
 
 	self.keys = {
 		AccountApiKey: options.model.AccountApiKey,
@@ -1706,6 +1746,7 @@ var manageViewModel = function (options) {
 				toastr.error('Error saving Procedure: ' + result.Message);
 				return false;
 			}
+			options.audit.saved('procedure', result, !_.some(self.Procedures.savedProcedures(), function (p) { return ko.unwrap(p.Id) === result; }));
 
 			if (adding) {
 				var replaced = _.find(self.Procedures.savedProcedures(), function (e) {
@@ -2332,6 +2373,7 @@ var manageViewModel = function (options) {
 			if (data.d) data = data.d;
 			self.allRoles(data.userRoles)
 			self.userSettingsData = data;
+			self.audit.users(data.users || []);
 			self.manageAccess = manageAccess(data);
 		});
 
@@ -3410,7 +3452,9 @@ var tablesViewModel = function (options, keys, previewData, activeTable) {
 				}).done(function (x) {
 					if (x && x.d) x = x.d;
 					if (x.success) {
+						var isNew = !t.Id();
 						if (x.tableId) t.Id(x.tableId);
+						options.audit.saved('table', t.Id(), isNew);
 						if (t.savedState() !== null) t.markClean();
 						if (silent !== true) toastr.success("Saved table " + e.DisplayName);
 						resolve(true);
@@ -3435,6 +3479,7 @@ var tablesViewModel = function (options, keys, previewData, activeTable) {
 	});
 
 	self.refresh = function (result) {
+		options.audit.take('table', result.Tables);
 		var sortedTables = _.sortBy(result.Tables, ['TableName']);
 		var mdl = ko.mapping.fromJS(sortedTables)();
 		
@@ -3955,6 +4000,7 @@ var customFieldsModel = function (options, keys, tables) {
 	self.load = function (selectId) {
 		self.loading(true);
 		return call('/ReportApi/GetSharedCustomFields', { includeUsage: true }).done(function (result) {
+			_.forEach(result.fields, function (f) { options.audit.set('field', f.id, f.audit); });
 			self.fields(result.fields || []);
 			if (!selectId) return;
 			var field = _.find(self.fields(), { id: selectId });
@@ -4808,12 +4854,14 @@ var customFunctionManageModel = function (options, keys) {
 
 			var existing = _.find(self.functions(), function (x) { return x.id() === f.id(); });
 			f.id(result);
+			options.audit.saved('function', result, !existing);
 			var item = new customFunctionModel(snapshot(f));
 			if (existing) self.functions.replace(existing, item);
 			else self.functions.push(item);
 			_.forEach(renamed, function (r) {
 				var match = _.find(self.functions(), function (x) { return x.id() === r.id; });
 				if (match) match.code(r.code);
+				options.audit.saved('function', r.id, false);
 			});
 			if (self.selectedFunction() === f) {
 				if (_.some(renamed, { id: f.id() })) open(item);

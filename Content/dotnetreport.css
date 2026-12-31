@@ -3607,6 +3607,13 @@ body.dr-side-lock .ui-datepicker {
     border-bottom: 1px solid var(--bs-border-color, #e4e7ec);
 }
 
+.dr-table-detail-foot {
+    padding: .5rem 1.25rem;
+    border-top: 1px solid #f2f4f7;
+    color: #98a2b3;
+    font-size: 12px;
+}
+
 .dr-table-detail-title {
     display: flex;
     align-items: center;

@@ -132,6 +132,14 @@ namespace ReportBuilder.Web.Models
         public string dbType { get; set; } = "";
     }
 
+    public class AuditInfo
+    {
+        public DateTime? Created { get; set; }
+        public string? CreatedBy { get; set; }
+        public DateTime? Modified { get; set; }
+        public string? ModifiedBy { get; set; }
+    }
+
     public class TableViewModel
     {
         public int Id { get; set; }
@@ -156,6 +164,7 @@ namespace ReportBuilder.Web.Models
         public bool DynamicColumns { get; set; }
         public string DynamicColumnTranslation { get; set; }
         public int? DynamicValuesTableId { get; set; }
+        public AuditInfo? Audit { get; set; }
     }
     public class CategoryViewModel
     {
@@ -221,6 +230,7 @@ namespace ReportBuilder.Web.Models
         public string Code { get; set; } = "";
         public List<CustomFunctionParameterModel> Parameters { get; set; } = new List<CustomFunctionParameterModel>();
         public List<string> AllowedRoles { get; set; } = new List<string>();
+        public AuditInfo? Audit { get; set; }
     }
 
     public class CustomFunctionParameterModel
@@ -1751,6 +1761,7 @@ namespace ReportBuilder.Web.Models
                         DynamicColumnTranslation = item.dynamicColumns != null && Convert.ToBoolean(item.dynamicColumns) == true ? DotNetReportHelper.TryDecrypt(Convert.ToString(item.dynamicColumnTranslation)) : "",
                         DynamicValuesTableId = item.dynamicValuesTableId != null ? Convert.ToInt32(item.dynamicValuesTableId) : null,
                         Columns = new List<ColumnViewModel>(),
+                        Audit = (item.audit as JObject)?.ToObject<AuditInfo>(),
                         Selected = true
                     };
 

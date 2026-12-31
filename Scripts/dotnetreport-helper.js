@@ -2172,11 +2172,11 @@ var textQuery = function (options) {
 
 
     self.setupSearch = function () {
-        var tributeAttributes = self.getTributeAttributes({ searchReportFlag: true });
-        var tribute = new Tribute(tributeAttributes);
         var searchInput = document.getElementById('search-input');
 
-        if (searchInput) {
+        if (searchInput && !searchInput.hasAttribute('data-tribute')) {
+            var tributeAttributes = self.getTributeAttributes({ searchReportFlag: true });
+            var tribute = new Tribute(tributeAttributes);
             tribute.attach(searchInput);
 
             searchInput.addEventListener("tribute-replaced", function (e) {
