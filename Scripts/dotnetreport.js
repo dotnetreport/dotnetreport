@@ -14080,7 +14080,8 @@ var reportViewModel = function (options) {
 		self.SelectedTable(null);
 		self.isFormulaField(false);
 		self.isFunctionField(false);
-		return ajaxcall({
+		var procLoad = null;
+		var request = ajaxcall({
 			url: options.apiUrl,
 			data: {
 				method: "/ReportApi/LoadReport",
@@ -14121,7 +14122,7 @@ var reportViewModel = function (options) {
 					}
 				}
 				if (self.Procs().length == 0) {
-					self.loadProcs().done(function () {
+					procLoad = self.loadProcs().done(function () {
 						continueWithProc();
 					});
 				} else {
@@ -14132,6 +14133,9 @@ var reportViewModel = function (options) {
 				self.PrepFields(report);
 				return self.PopulateReport(report, filterOnFly, reportSeries);
 			}
+		});
+		return request.then(function (report) {
+			return procLoad ? procLoad.then(function () { return report; }) : report;
 		});
 	};
 	
