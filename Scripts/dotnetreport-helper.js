@@ -618,14 +618,19 @@ ko.bindingHandlers.highlightedText = {
         // Escape special characters in the search term
         var escapedSearch = search.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
 
-        // Create a regular expression with case-insensitive flag
-        var regex = new RegExp(escapedSearch, 'gim');
-
-        function getReplacement(match) {
-            return '<span class="' + css + '">' + match + '</span>';
-        }
-
-        element.innerHTML = value.replace(regex, getReplacement);
+        element.textContent = '';
+        if (!search) { element.textContent = value; return; }
+        String(value).split(new RegExp('(' + escapedSearch + ')', 'gi')).forEach(function (part, i) {
+            if (!part) return;
+            var node = document.createTextNode(part);
+            if (i % 2) {
+                var mark = document.createElement('span');
+                mark.className = css;
+                mark.appendChild(node);
+                node = mark;
+            }
+            element.appendChild(node);
+        });
     }
 };
 

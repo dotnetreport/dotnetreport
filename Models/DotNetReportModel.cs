@@ -883,12 +883,30 @@ namespace ReportBuilder.Web.Models
             reason = null;
             if (string.IsNullOrWhiteSpace(sql)) { reason = "Empty SQL"; return false; }
 
-            // Strip block comments, line comments, and single-quoted string literals so keyword
-            // checks can't be fooled by content inside strings/comments.
-            var stripped = Regex.Replace(sql, @"/\*.*?\*/", " ", RegexOptions.Singleline);
-            stripped = Regex.Replace(stripped, @"--[^\n]*", " ");
-            stripped = Regex.Replace(stripped, @"'(?:''|[^'])*'", " '' ");
-            stripped = stripped.Trim();
+            var pattern = @"'(?:''|[^'])*'|\[(?:\]\]|[^\]])*\]|""(?:""""|[^""])*""|`[^`]*`|/\*.*?\*/|--[^\n]*";
+            if (dbtype == DbTypes.MySql.ToDbString())
+            {
+                pattern = @"'(?:\\.|''|[^'\\])*'|""(?:\\.|""""|[^""\\])*""|`[^`]*`|/\*(?!!).*?\*/|--(?=\s|$)[^\n]*|#[^\n]*";
+            }
+            else if (dbtype == DbTypes.PostgreSQL.ToDbString() && Regex.IsMatch(sql, @"\$\w*\$|\bE'[^']*\\", RegexOptions.IgnoreCase))
+            {
+                reason = "Dollar quoted and escaped strings are not allowed in custom SQL";
+                return false;
+            }
+            var nestedComment = false;
+            var stripped = Regex.Replace(sql, pattern, m =>
+            {
+                if (m.Value.StartsWith("/*") && m.Value.IndexOf("/*", 2) >= 0) nestedComment = true;
+                switch (m.Value[0])
+                {
+                    case '\'': return " '' ";
+                    case '[': return " [] ";
+                    case '"': return " \"\" ";
+                    case '`': return " `` ";
+                    default: return " ";
+                }
+            }, RegexOptions.Singleline).Trim();
+            if (nestedComment || Regex.IsMatch(sql, @"\r(?!\n)")) { reason = "Nested comments and unusual line breaks are not allowed"; return false; }
 
             if (stripped.Length == 0) { reason = "Empty SQL"; return false; }
 
