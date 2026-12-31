@@ -77,6 +77,7 @@ namespace ReportBuilder.Web.Models
     {
         public string ReportSql { get; set; }
         public DotNetReportDataModel ReportData { get; set; }
+        public DotNetReportDataModel PivotTotals { get; set; }
         public DotNetReportPagerModel Pager { get; set; }
 
         public bool HasError { get; set; }
@@ -2520,18 +2521,33 @@ namespace ReportBuilder.Web.Models
             if (includeRowTotals)
             {
                 var grand = dts.NewRow();
+                var hasTotals = false;
+                var withoutTotal = GetFieldsWithoutTotal(reportDataJson);
+                var measuresWithTotal = new HashSet<string>();
 
                 foreach (var col in pivotLeafCols)
                 {
+                    var measure = col.ColumnName.Split('|').Last();
+                    if (withoutTotal.Any(f => measure == f || measure == $"% of {f}" || measure.StartsWith(f + " ("))) continue;
+
                     decimal total = 0;
+                    var isNumber = IsNumericType(col.DataType);
                     foreach (DataRow r in dts.Rows)
-                        total += decimal.TryParse(r[col]?.ToString(), out var v) ? v : 0;
+                    {
+                        if (!decimal.TryParse(r[col]?.ToString(), out var v)) continue;
+                        total += v;
+                        isNumber = true;
+                    }
+                    if (!isNumber) continue;
+
                     grand[col.ColumnName] = total;
+                    measuresWithTotal.Add(measure);
+                    hasTotals = true;
                 }
 
                 if (includeColumnTotals)
                 {
-                    foreach (var m in pivotMeasures)
+                    foreach (var m in pivotMeasures.Where(measuresWithTotal.Contains))
                     {
                         string totalCol = $"Total|{m}";
                         decimal total = 0;
@@ -2541,7 +2557,11 @@ namespace ReportBuilder.Web.Models
                     }
                 }
 
-                dts.Rows.Add(grand);
+                if (hasTotals)
+                {
+                    dts.Rows.Add(grand);
+                    dts.ExtendedProperties[PivotTotalRow] = true;
+                }
             }
 
             return (dts, finalPivotSql, totalRecords, headerRows);
@@ -2752,6 +2772,31 @@ namespace ReportBuilder.Web.Models
             }
             return dataTable;
         }
+        private const string PivotTotalRow = "PivotTotalRow";
+
+        public static DataTable TakePivotTotalRow(DataTable dt)
+        {
+            if (dt.Rows.Count == 0 || !dt.ExtendedProperties.ContainsKey(PivotTotalRow)) return null;
+
+            var last = dt.Rows[dt.Rows.Count - 1];
+            var totals = dt.Clone();
+            totals.ImportRow(last);
+            dt.Rows.Remove(last);
+            dt.ExtendedProperties.Remove(PivotTotalRow);
+            return totals;
+        }
+
+        private static List<string> GetFieldsWithoutTotal(string reportDataJson)
+        {
+            if (string.IsNullOrEmpty(reportDataJson)) return new List<string>();
+
+            return (JObject.Parse(reportDataJson)["GroupFunctionList"] as JArray ?? new JArray())
+                .Where(x => (bool?)x["DontSubTotal"] == true)
+                .Select(x => Regex.Replace((string)x["CustomLabel"] ?? "", "[\\[\\]\"`]", ""))
+                .Where(x => x != "")
+                .ToList();
+        }
+
         public static List<string> GetPivotColumnOrder(string reportDataJson)
         {
             var desiredOrder = new List<string>();

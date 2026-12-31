@@ -10154,7 +10154,8 @@ var reportViewModel = function (options) {
 						}
 					}
 
-					if (self.decimalFormatTypes.indexOf(ff) >= 0 && !isNaN(r.Value)) {
+					const isBlank = r.Value === null || r.Value === undefined || r.Value === '';
+					if (self.decimalFormatTypes.indexOf(ff) >= 0 && !isBlank && !isNaN(r.Value)) {
 						r.FormattedValue = self.formatNumber(r.Value, col.decimalPlaces());
 						if (ff === 'Percentage') {
 							r.FormattedValue = r.FormattedValue + '%';
@@ -10163,7 +10164,7 @@ var reportViewModel = function (options) {
 					if (ff === 'String') {
 						r.FormattedValue = r.Value;
 					}
-					if (ff === 'Currency') {
+					if (ff === 'Currency' && !isBlank) {
 						switch (col.currencyFormat()) {
 							case '€': r.FormattedValue = '€' + r.FormattedValue; break;
 							case '£': r.FormattedValue = '£' + r.FormattedValue; break;
@@ -11103,6 +11104,23 @@ var reportViewModel = function (options) {
 
 		if (result.Warnings) {
 			toastr.info('Note: ' + result.Warnings);
+		}
+
+		if (self.IncludeSubTotal() && result.PivotTotals) {
+			var totals = result.PivotTotals;
+			processCols(totals.Columns, true);
+			_.forEach(totals.Columns, function (c) {
+				var parts = c.ColumnName.split('|');
+				if (parts.length > 1) c.fieldLabel = ko.observable(parts.slice(0, -1).join(' - ') + ' - ' + (c.fieldLabel() || _.last(parts)));
+			});
+			_.forEach(totals.Rows, function (dr) {
+				processRow(dr.Items, totals.Columns);
+				_.forEach(dr.Items, function (item) {
+					item._showInTotalRow = item.Value !== null && item.Value !== '';
+					item._aggregate = 'Sum';
+				});
+			});
+			self.ReportResult().SubTotals(totals.Rows);
 		}
 
 		if (self.IncludeSubTotal() && self.hasPivotColumn()==false) {

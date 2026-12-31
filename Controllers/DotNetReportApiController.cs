@@ -787,6 +787,7 @@ namespace ReportBuilder.Web.Controllers
                 var dtPaged = new DataTable();
                 var dtCols = 0;
                 bool hasTop = false;
+                DataTable pivotTotals = null;
                 List<string> fields = new List<string>();
                 List<string> sqlFields = new List<string>();
                 for (int i = 0; i < allSqls.Length; i++)
@@ -946,6 +947,7 @@ namespace ReportBuilder.Web.Controllers
                             {
                                 var pd = await DotNetReportHelper.GetPivotTable(databaseConnection, connectionString, dtPagedRun, sql, sqlFields, reportData, pivotColumn, pivotFunction, pageNumber, pageSize, sortBy, desc, false, includeColumnTotal, subtotalMode, parameters: qry.parameters);
                                 dtPagedRun = pd.dt;
+                                pivotTotals = DotNetReportHelper.TakePivotTotalRow(dtPagedRun);
                                 if (!string.IsNullOrEmpty(pd.sql)) sql = pd.sql;
                                 totalRecords = pd.totalRecords;
 
@@ -1069,6 +1071,7 @@ namespace ReportBuilder.Web.Controllers
                 var model = new DotNetReportResultModel
                 {
                     ReportData = DotNetReportHelper.DataTableToDotNetReportDataModel(dtPaged, fields),
+                    PivotTotals = pivotTotals != null ? DotNetReportHelper.DataTableToDotNetReportDataModel(pivotTotals, fields) : null,
                     //Warnings = GetWarnings(sql),
                     ReportSql = showSql ? sql : " ",
                     ReportDebug = Request.Host.Host.Contains("localhost"),

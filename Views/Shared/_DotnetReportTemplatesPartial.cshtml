@@ -606,7 +606,7 @@
             <!-- ko if: $parentContext.$parent.SubTotals().length == 1 && $parentContext.$parentContext.$parent.OuterGroupColumns().length == 0 && $parentContext.$parentContext.$parent.totalRowFormat() == 'row' -->
             <tfoot data-bind="foreach: $parentContext.$parent.SubTotals">
                 <tr class="sub-total">
-                    <!-- ko if: $parentContext.$parentContext.$parentContext.$parent.canDrilldown() && !$parent.IsDrillDown() && !$parent.CanExpandOption() -->
+                    <!-- ko if: $parentContext.$parentContext.$parentContext.$parent.canDrilldown() && !$parent.IsDrillDown() && !$parent.CanExpandOption() && (!$parentContext.$parentContext.$parentContext.$parent.hasPivotColumn() || $parentContext.$parentContext.$parentContext.$parent.appSettings.useAltPivot) -->
                     <td></td>
                     <!-- /ko -->
                     <!-- ko foreach: Items -->
